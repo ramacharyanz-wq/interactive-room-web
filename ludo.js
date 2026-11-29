@@ -172,7 +172,9 @@ export class Ludo {
     const pg = pawnGeometry()
     this.pawns = [0, 1, 2, 3].map((s) => [0, 1, 2, 3].map((k) => {
       const m = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ color: STAIN[s], roughness: 0.72, map: woodTexture("#ffffff", "rgba(0,0,0,A)", 20 + s * 4 + k, 128) }))
-      m.userData = { seat: s, pawn: k }; m.position.copy(local(yard(s)[k])); this.root.add(m); return m
+      m.userData = { seat: s, pawn: k }; m.position.copy(local(yard(s)[k])); this.root.add(m)
+      const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.03, 12), new THREE.MeshBasicMaterial({ visible: false }))   // easy to tap on a phone
+      hit.position.y = 0.014; hit.userData = { seat: s, pawn: k }; m.add(hit); return m
     }))
     this.rings = this.pawns.map((row, s) => row.map(() => {
       const r = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0015, 8, 32), new THREE.MeshBasicMaterial({ color: STAIN[s], transparent: true, opacity: 0 }))
@@ -223,12 +225,12 @@ export class Ludo {
   isHost() { return this.host === this.me.id }
   send(op, body = {}) { this.net?.send("act", { what: "ludo", op, ...body }) }
   start() { this.host = this.me.id; this.seats = [null, null, null, null]; this.st = null; this.setOpen(true); this.send("open", { host: this.host }); this.ui.ludoPanel(this) }
-  stop() { if (this.isHost()) this.send("close"); this.setOpen(false) }
+  stop() { if (this.isHost()) this.send("close"); this.setOpen(false); this.ui.rollButton(false) }
   setOpen(on) { this.open = on; if (on) this.root.visible = true; if (this.wall) this.wall.visible = on; if (!on) { this.ui.ludoPanel(null); this.ui.banner("") } }
   snapshot() { return { host: this.host, seats: this.seats, st: this.st } }
   onAct(m) {
     if (m.op === "open") { this.host = m.host; this.seats = [null, null, null, null]; this.st = null; this.setOpen(true); this.ui.ludoPanel(this); this.toast(`${this.nameOf(m.from)} opened Ludo`) }
-    if (m.op === "close") { this.setOpen(false); this.toast("Ludo packed away") }
+    if (m.op === "close") { this.setOpen(false); this.ui.rollButton(false); this.toast("Ludo packed away") }
     if (m.op === "snap" && m.to === this.me.id) { Object.assign(this, { host: m.host, seats: m.seats, st: m.st }); this.setOpen(true); if (this.st) { this.ui.ludoPanel(null); this.placeAll() } else this.ui.ludoPanel(this); this.updateBanner() }
     if (m.op === "seats") { this.seats = m.seats; if (!this.open) { this.host = m.from; this.setOpen(true) } if (!this.st) this.ui.ludoPanel(this) }
     if (m.op === "state") { if (!this.open) { this.host = m.from; this.setOpen(true) } this.receive(m) }
@@ -245,13 +247,15 @@ export class Ludo {
   }
   click(ray) {
     if (!this.open || !this.st) return false
-    const hit = ray.intersectObjects([this.die, ...this.pawns.flat()], false)[0]; if (!hit) return false
+    const hit = ray.intersectObjects([this.die, ...this.pawns.flat()], true)[0]; if (!hit) return false
     const mine = this.seats[this.st.current]?.id === this.me.id
-    if (hit.object === this.die) { if (mine && this.st.phase === "roll") this.isHost() ? this.doRoll() : this.send("rollReq") ; else if (!mine) this.toast(this.whoseTurn()); return true }
+    if (hit.object === this.die) { if (mine && this.st.phase === "roll") this.roll(); else if (!mine) this.toast(this.whoseTurn()); return true }
     const { seat, pawn } = hit.object.userData
     if (mine && this.st.phase === "pick" && seat === this.st.current && legal(this.st, seat, this.st.roll).includes(pawn)) { this.isHost() ? this.doMove(pawn) : this.send("pick", { pawn }); return true }
     return true
   }
+  /** my own roll trigger (the big Roll button, Space / R, or the die itself) — the wooden die still tumbles on the desk */
+  roll() { if (!this.st || this.st.phase !== "roll" || this.seats[this.st.current]?.id !== this.me.id) return false; this.isHost() ? this.doRoll() : this.send("rollReq"); this.ui.rollButton(false); return true }
   whoseTurn() { const s = this.st.current, o = this.seats[s]; return `${o ? o.name : "Computer"} (${COLOURS[s]}) is playing` }
 
   // ---------------- referee logic
@@ -287,7 +291,7 @@ export class Ludo {
     if (m.ev === "start") { this.placeAll(); this.toast("Ludo: game on!") }
     if (m.ev === "roll") { this.rollDie(m.n); if (m.note) setTimeout(() => this.toast(m.note), 1200) }
     if (m.ev === "move") this.animateMove(m)
-    if (m.ev === "over") { const names = m.st.finished.map((s) => this.seats[s]?.name || COLOURS[s] + " (computer)")
+    if (m.ev === "over") { this.ui.rollButton(false); const names = m.st.finished.map((s) => this.seats[s]?.name || COLOURS[s] + " (computer)")
       if (names[0]) { this.wins[names[0]] = (this.wins[names[0]] || 0) + 1; this.lastGame = names.slice(0, 3); localStorage.ir_ludoWins = JSON.stringify(this.wins); localStorage.ir_ludoLast = JSON.stringify(this.lastGame); this.drawWall() } this.ui.banner(`Game over — 1st ${names[0] || "?"}${names[1] ? ", 2nd " + names[1] : ""}${names[2] ? ", 3rd " + names[2] : ""}`); return }
     if (!prev && m.st) this.placeAll()
     this.updateBanner()
@@ -295,8 +299,20 @@ export class Ludo {
   updateBanner() {
     const st = this.st; if (!st || st.phase === "over") return
     const s = st.current, who = this.seats[s], mine = who?.id === this.me.id
-    const what = st.phase === "roll" ? (mine ? "your turn — click the die" : "rolling…") : st.phase === "pick" ? (mine ? `you rolled ${st.roll} — click a glowing pawn` : `rolled ${st.roll}`) : `rolled ${st.roll}`
+    const what = st.phase === "roll" ? (mine ? "your turn — tap ROLL" : "rolling…") : st.phase === "pick" ? (mine ? `you rolled ${st.roll} — tap a glowing pawn` : `rolled ${st.roll}`) : `rolled ${st.roll}`
     this.ui.banner(`<b style="color:${STAIN[s]}">${who ? who.name : "Computer"}</b> (${COLOURS[s]}) · ${what}`)
+    this.ui.rollButton(mine && st.phase === "roll", STAIN[s])
+    // my turn just started: bring me to my side of the board, whatever corner of the room I'm in
+    const key = st.phase === "roll" && mine ? `${s}:${st.turnNo ?? ""}` : null
+    if (key && !this.cameToSeat) { this.cameToSeat = true; this.ui.goToSeat(this.seatPose(s)) }
+    if (!mine) this.cameToSeat = false
+  }
+  /** a seat view on my colour's side: above the board edge, looking down across it (pawns big and easy to pick) */
+  seatPose(s) {
+    const side = [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1)][s]
+    const p = C.clone().addScaledVector(side, 0.27).add(new THREE.Vector3(0, 0.30, 0))
+    p.x = Math.max(0.2, Math.min(2.9, p.x)); p.z = Math.max(0.2, Math.min(3.16, p.z))      // the room's walls
+    const target = C.clone().addScaledVector(side, 0.04); return { p, target }
   }
   pawnSpot(s, k, pos = this.st?.pos) {
     const p = pos ? pos[s][k] : -1, base = local(spot(s, k, p))

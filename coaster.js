@@ -108,7 +108,7 @@ export class Coaster {
     this.load()
   }
   async load() {
-    const [j, set] = await Promise.all([fetch(this.ui.asset("coaster.json?v=20261129211224")).then((r) => r.json()), fetch(this.ui.asset("coin_set.json?v=20261129211224")).then((r) => r.json())])
+    const [j, set] = await Promise.all([fetch(this.ui.asset("coaster.json?v=20261129211545")).then((r) => r.json()), fetch(this.ui.asset("coin_set.json?v=20261129211545")).then((r) => r.json())])
     const P = { p: j.p.map(V), t: smoothLoop(j.t.map(V), 4).map((v) => v.normalize()), ds: j.ds, length: j.length, g: j.g, eye: j.eye, stopS: j.stop_s ?? 0.16, zone: j.zone.map((z) => ZONES[z] || 0) }
     P.u = smoothLoop(j.u.map(V), 8).map((u, i) => u.addScaledVector(P.t[i], -u.dot(P.t[i])).normalize())
     this.path = P

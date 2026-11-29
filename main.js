@@ -4,22 +4,22 @@ import * as THREE from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js"
-import { Net, makeId } from "./net.js?v=20261129211224"
+import { Net, makeId } from "./net.js?v=20261129211545"
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh"
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast   // fast hit tests
-import { Orb, COLOURS } from "./orb.js?v=20261129211224"
-import { KINDS } from "./crew.js?v=20261129211224"
-import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261129211224"
-import { Coaster } from "./coaster.js?v=20261129211224"
-import { Aarti } from "./aarti.js?v=20261129211224"
-import { Ghost } from "./ghost.js?v=20261129211224"
+import { Orb, COLOURS } from "./orb.js?v=20261129211545"
+import { KINDS } from "./crew.js?v=20261129211545"
+import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261129211545"
+import { Coaster } from "./coaster.js?v=20261129211545"
+import { Aarti } from "./aarti.js?v=20261129211545"
+import { Ghost } from "./ghost.js?v=20261129211545"
 
 const Q = new URLSearchParams(location.search)
 const CFG = window.ROOM_CONFIG || {}                       // config.js (optional): { roomUrl, supabaseUrl, supabaseKey }
 const PHONE = matchMedia("(pointer: coarse)").matches
 // public room (no personal photos); phones get the light copy (images ≤ 1024 px) — the full one needs ~590 MB of
 // graphics memory and phone browsers give up (black screen)
-const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261129211224" : "room.glb?v=20261129211224")
+const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261129211545" : "room.glb?v=20261129211545")
 const EYE = 1.55, BOUNDS = { x: [0.2, 2.9], z: [0.2, 3.16] }   // the real room: 3.10 x 3.36 m (same limits as the Mac app)
 const $ = (s) => document.querySelector(s)
 
@@ -66,7 +66,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
 // three soft daylight fills, in the Mac's proportions (5200 : 650 : 1100 : 600). Baked walls / ceiling / carpet are
 // shown exactly as rendered in Blender and are not lit again.
 const pmrem = new THREE.PMREMGenerator(renderer)
-new RGBELoader().load("sky_1k.hdr?v=20261129211224", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
+new RGBELoader().load("sky_1k.hdr?v=20261129211545", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
 scene.environmentIntensity = 0.5
 const LUX = 2.15 / 5200
 function dl(lux, col, from, to) { const l = new THREE.DirectionalLight(col, lux * LUX); l.position.set(...from); l.target.position.set(...to); scene.add(l, l.target); return l }
@@ -295,6 +295,7 @@ function groundAt(x, z, fromY) {
 function visibleChain(o) { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true }
 function setFan(on) { fan = on; vy = 0; toast(on ? "Fan on — flying" : "Fan off — landing"); $("#fanBtn") && ($("#fanBtn").textContent = on ? "Land" : "Fly") }
 addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "f" && !e.repeat && !$("#join") && !typing()) setFan(!fan) })
+addEventListener("keydown", (e) => { if ((e.key === " " || e.key.toLowerCase() === "r") && !e.repeat && !typing() && ludo?.open && ludo.roll()) { e.preventDefault(); e.stopImmediatePropagation() } }, true)
 addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "g" && !e.repeat && !$("#join") && !typing() && !coaster?.riding && !aarti?.active) ghost?.toggleArm() })   // secret: arm the closet ghost
 let upHeld = false, downHeld = false, wheelF = 0, wheelS = 0
 // wheel forward = move forward. macOS "natural scrolling" flips the wheel and a page can't detect it, so Macs default to
@@ -563,6 +564,20 @@ const ui = {
       <button data-a="back" style="margin-left:8px;padding:10px 14px;border:1px solid rgba(255,255,255,.3);border-radius:12px;background:transparent;color:#fff;font:600 14px system-ui;cursor:pointer">✕ Back to the room${TOUCH ? "" : " (Esc)"}</button>`)
     c.id = "aartiCtl"; c.style.left = "50%"; c.style.bottom = "calc(18px + env(safe-area-inset-bottom))"; c.style.transform = "translateX(-50%)"; c.style.padding = "10px"
     c.onclick = (e) => { const x = e.target.closest("button")?.dataset.a; if (x === "music") a.toggleMusic(); if (x === "back") a.leave() }
+  },
+  rollButton(show, colour = "#3BAA55") {
+    let b = $("#rollBtn")
+    if (!b) { b = document.createElement("button"); b.id = "rollBtn"; b.innerHTML = "🎲<br>ROLL"
+      b.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); ludo?.roll() }; document.body.appendChild(b) }
+    b.style.cssText = `position:fixed;z-index:7;${TOUCH ? "right:calc(96px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom))" : "left:50%;bottom:28px;transform:translateX(-50%)"};width:${TOUCH ? 84 : 96}px;height:${TOUCH ? 84 : 96}px;border-radius:50%;border:3px solid rgba(255,255,255,.85);background:${colour};color:#fff;font:900 ${TOUCH ? 15 : 17}px/1.15 system-ui;box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 6px ${colour}55;cursor:pointer;touch-action:none;animation:rollPulse 1.2s ease-in-out infinite;display:${show ? "block" : "none"}`
+    if (!$("#rollPulseCss")) { const st = document.createElement("style"); st.id = "rollPulseCss"; st.textContent = "@keyframes rollPulse{0%,100%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.25)}50%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 12px rgba(255,255,255,.05)}}"; document.head.appendChild(st) }
+  },
+  goToSeat({ p, target }) {
+    if (coaster?.riding || aarti?.active) return
+    if (!fan) setFan(true)
+    glideTo(p.clone()); const d = target.clone().sub(p)
+    lookYaw = Math.atan2(-d.x, -d.z); lookPitch = Math.asin(d.y / d.length())
+    toast("Your turn — roll!")
   },
   aartiMusic(playing) { const b = document.querySelector('#aartiCtl [data-a="music"]'); if (b) b.textContent = playing ? "❚❚ Pause music" : "♪ Aarati music" },
   aartiDone(saved) { eye.copy(saved.eye); setView(saved.yaw, saved.pitch) },
