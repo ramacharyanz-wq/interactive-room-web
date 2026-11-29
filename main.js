@@ -7,6 +7,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { Net, makeId } from "./net.js"
 import { Orb, COLOURS } from "./orb.js"
 import { KINDS } from "./crew.js"
+import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js"
 
 const Q = new URLSearchParams(location.search)
 const CFG = window.ROOM_CONFIG || {}                       // config.js (optional): { roomUrl, supabaseUrl, supabaseKey }
@@ -137,13 +138,16 @@ async function load(code) {
   const draco = new DRACOLoader().setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.7/")
   new GLTFLoader().setDRACOLoader(draco).load(url, (g) => {
     scene.add(g.scene); prepareRoom(g.scene); room = g.scene; $("#loading").textContent = ""
+    ludo = new Ludo({ scene, room, net, me, nameOf: (id) => (id === me.id ? me.name : nameOf(id)), toast, ui }); window.__ludo = ludo
+    for (const [i, step] of (Q.get("ludo") || "").split(",").filter(Boolean).entries())       // review: ?ludo=start,sit0,begin
+      setTimeout(() => step === "start" ? ludo.start() : step === "begin" ? ludo.begin() : step.startsWith("sit") ? ludo.sit(+step.slice(3)) : 0, 1500 + i * 2500)
     if (Q.get("fan") === "off") setTimeout(() => setFan(false), 300)
     loadMedia()
   }, (p) => { if (p.total) $("#loading").textContent = `Loading the room… ${Math.round(100 * p.loaded / p.total)}%` },
   (e) => { $("#loading").textContent = "Couldn't load the room (" + e.message + ")" })
 }
 let room = null
-if (Q.get("at")) { const [x, z, yw] = Q.get("at").split(",").map(Number); queueMicrotask(() => { eye.x = x; eye.z = z; yaw = yw }) }
+if (Q.get("at")) { const [x, z, yw, pt, y] = Q.get("at").split(",").map(Number); queueMicrotask(() => { eye.x = x; eye.z = z; yaw = yw; if (!isNaN(pt)) pitch = pt; if (!isNaN(y)) eye.y = y }) }
 
 // ---------------------------------------------------------------- walking: keys + mouse drag on a computer, stick + drag on a phone
 const eye = new THREE.Vector3(2.7, EYE, 0.35); let yaw = Math.PI * 0.85, pitch = -0.05
@@ -210,10 +214,14 @@ let upHeld = false, downHeld = false
 // same mouse as the Mac app: two-finger scroll / wheel moves you (up/down = forward/back, sideways = strafe),
 // double-click jumps back to the start view, and the pointer turns into a hand over anything you can click
 let wheelF = 0, wheelS = 0
+// wheel forward = move forward. macOS "natural scrolling" flips the wheel and a page can't detect it, so Macs default to
+// the flipped sign; I swaps it and the choice is remembered on this device.
+let scrollSign = +(localStorage.ir_scroll || (/Mac/.test(navigator.platform) ? 1 : -1))
+addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "i" && !e.repeat && !$("#join")) { scrollSign = -scrollSign; localStorage.ir_scroll = scrollSign; toast("Scroll direction flipped") } })
 renderer.domElement.addEventListener("wheel", (e) => {
   e.preventDefault(); if (e.ctrlKey) return                               // pinch: no page zoom
   const k = e.deltaMode === 1 ? 0.3 : 0.01                                // lines vs pixels
-  wheelF += -e.deltaY * k; wheelS += e.deltaX * k
+  wheelF += scrollSign * e.deltaY * k; wheelS += e.deltaX * k
 }, { passive: false })
 const START = { x: 2.7, y: EYE, z: 0.35, yaw: Math.PI * 0.85, pitch: -0.05 }
 renderer.domElement.addEventListener("dblclick", () => { eye.set(START.x, START.y, START.z); yaw = START.yaw; pitch = START.pitch; vy = 0; if (!fan) setFan(true) })
@@ -222,7 +230,8 @@ renderer.domElement.addEventListener("pointermove", (e) => {
   if (drag || !room || performance.now() - hoverT < 90) return; hoverT = performance.now()
   hoverRay.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera)
   const h = hoverRay.intersectObject(room, true)[0]; let clickable = false
-  for (let o = h?.object; o; o = o.parent) if (/^(Closet(Left|Right)|Switch(Plate|Rocker))/.test(o.name) || (MEDIA && slotOf(o))) { clickable = true; break }
+  if (ludo?.open && hoverRay.intersectObjects([ludo.die, ...ludo.pawns.flat()], false).length) clickable = true
+  for (let o = h?.object; o; o = o.parent) if (/^(Closet(Left|Right)|Switch(Plate|Rocker)|CoasterToggle)/.test(o.name) || (MEDIA && slotOf(o))) { clickable = true; break }
   renderer.domElement.style.cursor = clickable ? "pointer" : "grab"
 })
 function phoneButtons() {                                                 // phones: fan, up, down
@@ -244,9 +253,11 @@ const ray = new THREE.Raycaster()
 function click(e) {
   if (!room) return
   ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera)
+  if (ludo?.click(ray)) return
   const hit = ray.intersectObject(room, true)[0]; if (!hit) return
   net?.send("act", { what: "beam", to: hit.point.toArray() })
   const slot = slotOf(hit.object); if (slot && MEDIA) { offerPhoto(slot, e.clientX, e.clientY); return }
+  for (let o = hit.object; o; o = o.parent) if (o.name.startsWith("CoasterToggle")) { lever(e.clientX, e.clientY); return }
   for (let o = hit.object; o; o = o.parent) {
     if (o.name.startsWith("ClosetLeft") || o.name.startsWith("ClosetRight")) { setCloset(!shared.closet, me.name); net?.send("act", { what: "closet", open: shared.closet }); return }
     if (o.name.startsWith("SwitchPlate") || o.name.startsWith("SwitchRocker")) { setLights(!shared.lights, me.name); net?.send("act", { what: "lights", on: shared.lights }); return }
@@ -263,6 +274,40 @@ function animateShared(dt) {
 }
 let toastTimer; function toast(s) { const t = $("#toast"); t.textContent = s; t.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.opacity = 0, 2200) }
 
+// ---------------------------------------------------------------- games: the PLAY lever, the chooser, Ludo's panels
+let ludo = null
+function card(html) { const d = document.createElement("div"); d.style.cssText = "position:fixed;z-index:7;padding:16px 18px;border-radius:16px;background:rgba(18,20,26,.86);backdrop-filter:blur(14px);box-shadow:0 14px 40px rgba(0,0,0,.45);color:#f3f1ec;font:14px/1.45 system-ui"; d.innerHTML = html; document.body.appendChild(d); return d }
+function lever(x, y) {
+  if (ludo?.open) { if (ludo.isHost()) { ludo.stop(); toast("Ludo packed away") } else toast(`Ludo is on — ${nameOf(ludo.host)} can pack it away`); return }
+  $("#chooser")?.remove()
+  const c = card(`<div style="font-weight:700;margin-bottom:10px">What shall we play?</div>
+    <button data-g="ludo" style="display:block;width:220px;margin:6px 0;padding:11px;border:0;border-radius:10px;background:#f3f1ec;color:#111;font:600 14px system-ui;cursor:pointer">🎲 Ludo — everyone together</button>
+    <button data-g="coaster" style="display:block;width:220px;margin:6px 0;padding:11px;border:1px solid rgba(255,255,255,.2);border-radius:10px;background:transparent;color:#f3f1ec;font:600 14px system-ui;cursor:pointer">🎢 Roller coaster</button>`)
+  c.id = "chooser"; c.style.left = Math.min(innerWidth - 270, x + 14) + "px"; c.style.top = Math.max(10, y - 130) + "px"
+  c.onclick = (e) => { const g = e.target.dataset?.g; if (!g) return; c.remove()
+    if (g === "ludo") ludo?.start(); else toast(ludo?.open ? "Quit Ludo first" : "The roller coaster is coming to the web room soon") }
+  setTimeout(() => addEventListener("pointerdown", function off(e) { if (!c.contains(e.target)) { c.remove(); removeEventListener("pointerdown", off) } }), 0)
+}
+const ui = {
+  banner(html) {
+    let b = $("#banner"); if (!b) { b = card(""); b.id = "banner"; b.style.cssText += ";left:50%;top:14px;transform:translateX(-50%);padding:9px 16px;border-radius:22px;font-size:14px;pointer-events:none" }
+    b.innerHTML = html; b.style.display = html ? "block" : "none"
+  },
+  ludoPanel(l) {
+    $("#ludoPanel")?.remove(); if (!l) return
+    const mine = l.seats.findIndex((x) => x?.id === me.id)
+    const rows = LUDO_COLOURS.map((c, s) => { const o = l.seats[s]
+      return `<div style="display:flex;align-items:center;gap:10px;margin:6px 0"><span style="width:12px;height:12px;border-radius:3px;background:${LUDO_STAIN[s]}"></span><span style="width:60px">${c}</span>
+        <span style="flex:1;opacity:.85">${o ? o.name + (o.id === me.id ? " (you)" : "") : "Computer"}</span>
+        ${!o && mine < 0 ? `<button data-s="${s}" style="padding:6px 10px;border:0;border-radius:8px;background:#f3f1ec;color:#111;font:600 12px system-ui;cursor:pointer">Sit here</button>` : ""}
+        ${o?.id === me.id ? `<button data-s="-1" style="padding:6px 10px;border:1px solid rgba(255,255,255,.3);border-radius:8px;background:transparent;color:#fff;font:600 12px system-ui;cursor:pointer">Leave</button>` : ""}</div>` }).join("")
+    const p = card(`<div style="font-weight:700;margin-bottom:6px">Ludo — pick your colour</div><div style="opacity:.7;font-size:12px;margin-bottom:6px">Colours nobody takes are played by the computer. ${l.isHost() ? "" : `${nameOf(l.host)} starts the game.`}</div>${rows}
+      ${l.isHost() ? `<button data-go="1" style="margin-top:10px;width:100%;padding:11px;border:0;border-radius:10px;background:#3BAA55;color:#fff;font:700 14px system-ui;cursor:pointer">Start the game</button>` : ""}`)
+    p.id = "ludoPanel"; p.style.right = "18px"; p.style.top = "60px"; p.style.width = "300px"
+    p.onclick = (e) => { const d = e.target.dataset || {}; if (d.s !== undefined) l.sit(+d.s); if (d.go) l.begin() }
+  },
+}
+
 // ---------------------------------------------------------------- multiplayer
 let net = null, me = null; const others = new Map()
 function start(self, code) {
@@ -273,7 +318,8 @@ function start(self, code) {
   net.on("open", hello)
   net.on("hello", (m) => {
     const isNew = !others.has(m.from); names.set(m.from, m.name)
-    if (isNew) { others.set(m.from, { orb: new Orb(scene, m), seen: performance.now() }); toast(`${m.name} joined`); hello() }
+    if (isNew) { others.set(m.from, { orb: new Orb(scene, m), seen: performance.now() }); toast(`${m.name} joined`); hello()
+      if (ludo?.open && ludo.isHost()) ludo.send("snap", { to: m.from, ...ludo.snapshot() }) }
     if (m.state && isNew && others.size >= 1 && !started) { shared.closet = m.state.closet; shared.lights = m.state.lights }   // catch up with the room
   })
   net.on("pose", (m) => { const o = others.get(m.from); if (o) { o.orb.setPose(m.p, m.yaw, m.pitch, !!m.riding || m.fan === false); o.seen = performance.now() } })
@@ -282,6 +328,7 @@ function start(self, code) {
     if (m.what === "closet") setCloset(m.open, who)
     if (m.what === "lights") setLights(m.on, who)
     if (m.what === "beam") beam(m.from, m.to)
+    if (m.what === "ludo") ludo?.onAct(m)
     if (m.what === "media" && m.slot in SLOTS) { applyMedia(m.slot, m.url); if (who) toast(`${who} changed a photo`) }
   })
   net.on("bye", (m) => drop(m.from))
@@ -305,7 +352,7 @@ function beam(from, to) {
 const clock = new THREE.Clock()
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05)
-  walk(dt); animateShared(dt)
+  walk(dt); animateShared(dt); ludo?.tick(dt)
   for (const o of others.values()) o.orb.update(dt)
   for (let i = beams.length - 1; i >= 0; i--) { const b = beams[i]; b.t += dt; b.l.material.opacity = 0.9 * (1 - b.t / 0.4); if (b.t > 0.4) { b.l.removeFromParent(); beams.splice(i, 1) } }
   $("#status").textContent = status()
