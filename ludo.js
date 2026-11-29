@@ -156,7 +156,8 @@ export class Ludo {
     Object.assign(this, { scene, room, net, me, nameOf, toast, ui })
     this.root = new THREE.Group(); this.root.position.copy(C); this.root.visible = false; scene.add(this.root)
     this.open = false; this.k = 0; this.host = null; this.seats = [null, null, null, null]; this.st = null; this.anims = []
-    this.build(); this.deskItems()
+    this.build(); this.deskItems(); this.makeWall()
+    this.send("want")                                                 // my room just finished loading: is a game already on?
   }
   build() {
     const top = new THREE.Mesh(new THREE.PlaneGeometry(BOARD - 2 * FRAME, BOARD - 2 * FRAME), new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.85 }))
@@ -179,6 +180,25 @@ export class Ludo {
     }))
     this.die = new THREE.Mesh(new RoundedBoxGeometry(0.016, 0.016, 0.016, 4, 0.0019), FACE.map((v) => new THREE.MeshStandardMaterial({ map: dieFace(v), roughness: 0.6 })))
     this.dieHome = new THREE.Vector3(BOARD / 2 + 0.03, 0.008, 0.06); this.die.position.copy(this.dieHome); this.die.quaternion.copy(dieRest(6)); this.root.add(this.die)
+  }
+  // the score wall (as the Mac's LudoWall): hand-written on the wall strip by the door while Ludo is out
+  makeWall() {
+    this.wallCv = document.createElement("canvas"); this.wallCv.width = 1024; this.wallCv.height = 900
+    this.wallTex = new THREE.CanvasTexture(this.wallCv); this.wallTex.colorSpace = THREE.SRGBColorSpace
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.405), new THREE.MeshBasicMaterial({ map: this.wallTex, transparent: true, toneMapped: false }))
+    this.wall = new THREE.Group(); this.wall.add(m); m.position.set(0.01, 0.13, 0)
+    this.wall.position.set(3.0985 - 0.002, 1.38, 0.29); this.wall.scale.setScalar(1.35); this.wall.rotation.set(0, -Math.PI / 2, 0.025); this.wall.visible = false; this.scene.add(this.wall)
+    this.wins = JSON.parse(localStorage.ir_ludoWins || "{}"); this.lastGame = JSON.parse(localStorage.ir_ludoLast || "[]"); this.drawWall()
+  }
+  drawWall() {
+    const g = this.wallCv.getContext("2d"), ink = "#2B2420", muted = "rgba(43,36,32,.55)"; g.clearRect(0, 0, 1024, 900)
+    g.fillStyle = muted; g.font = "600 64px Caveat, cursive"; g.fillText("ludo", 40, 90)
+    const rows = Object.entries(this.wins).sort((a, b) => b[1] - a[1]).slice(0, 5)
+    g.fillStyle = ink; g.font = "600 76px Caveat, cursive"
+    if (!rows.length) { g.fillStyle = muted; g.font = "500 60px Caveat, cursive"; g.fillText("no games yet", 40, 210) }
+    rows.forEach(([n, w], i) => { g.fillStyle = ink; g.fillText(n, 40, 200 + i * 86); g.fillStyle = muted; g.fillText("|".repeat(Math.min(w, 12)) + (w > 12 ? " " + w : ""), 560, 200 + i * 86) })
+    if (this.lastGame.length) { g.fillStyle = muted; g.font = "500 54px Caveat, cursive"; g.fillText("last game: " + this.lastGame.map((n, i) => ["1st", "2nd", "3rd"][i] + " " + n).join(", "), 40, 830) }
+    this.wallTex.needsUpdate = true
   }
   // the desk makes way (as on the Mac): keyboard + mouse toward the monitor, chair rolls back, notebook + phone turned aside
   deskItems() {
@@ -204,15 +224,16 @@ export class Ludo {
   send(op, body = {}) { this.net?.send("act", { what: "ludo", op, ...body }) }
   start() { this.host = this.me.id; this.seats = [null, null, null, null]; this.st = null; this.setOpen(true); this.send("open", { host: this.host }); this.ui.ludoPanel(this) }
   stop() { if (this.isHost()) this.send("close"); this.setOpen(false) }
-  setOpen(on) { this.open = on; if (on) this.root.visible = true; if (!on) { this.ui.ludoPanel(null); this.ui.banner("") } }
+  setOpen(on) { this.open = on; if (on) this.root.visible = true; if (this.wall) this.wall.visible = on; if (!on) { this.ui.ludoPanel(null); this.ui.banner("") } }
   snapshot() { return { host: this.host, seats: this.seats, st: this.st } }
   onAct(m) {
     if (m.op === "open") { this.host = m.host; this.seats = [null, null, null, null]; this.st = null; this.setOpen(true); this.ui.ludoPanel(this); this.toast(`${this.nameOf(m.from)} opened Ludo`) }
     if (m.op === "close") { this.setOpen(false); this.toast("Ludo packed away") }
-    if (m.op === "snap" && m.to === this.me.id) { Object.assign(this, { host: m.host, seats: m.seats, st: m.st }); this.setOpen(true); if (this.st) this.placeAll(); else this.ui.ludoPanel(this); this.updateBanner() }
-    if (m.op === "seats") { this.seats = m.seats; this.ui.ludoPanel(this) }
-    if (m.op === "state") this.receive(m)
+    if (m.op === "snap" && m.to === this.me.id) { Object.assign(this, { host: m.host, seats: m.seats, st: m.st }); this.setOpen(true); if (this.st) { this.ui.ludoPanel(null); this.placeAll() } else this.ui.ludoPanel(this); this.updateBanner() }
+    if (m.op === "seats") { this.seats = m.seats; if (!this.open) { this.host = m.from; this.setOpen(true) } if (!this.st) this.ui.ludoPanel(this) }
+    if (m.op === "state") { if (!this.open) { this.host = m.from; this.setOpen(true) } this.receive(m) }
     if (!this.isHost()) return
+    if (m.op === "want" && this.open) this.send("snap", { to: m.from, ...this.snapshot() })
     // the referee handles requests from players
     if (m.op === "sit" && this.st === null) { if (m.seat === -1) this.seats = this.seats.map((x) => (x?.id === m.from ? null : x)); else if (!this.seats[m.seat]) { this.seats = this.seats.map((x) => (x?.id === m.from ? null : x)); this.seats[m.seat] = { id: m.from, name: this.nameOf(m.from) } } this.send("seats", { seats: this.seats }); this.ui.ludoPanel(this) }
     if (m.op === "rollReq" && this.st && this.st.phase === "roll" && this.seats[this.st.current]?.id === m.from) this.doRoll()
@@ -262,10 +283,12 @@ export class Ludo {
   // ---------------- everyone: show what the referee says
   receive(m) {
     const prev = this.st; this.st = m.st
+    if (m.st) this.ui.ludoPanel(null)                               // the game is on: the colour card closes for everyone
     if (m.ev === "start") { this.placeAll(); this.toast("Ludo: game on!") }
     if (m.ev === "roll") { this.rollDie(m.n); if (m.note) setTimeout(() => this.toast(m.note), 1200) }
     if (m.ev === "move") this.animateMove(m)
-    if (m.ev === "over") { const names = m.st.finished.map((s) => this.seats[s]?.name || COLOURS[s]); this.ui.banner(`Game over — 1st ${names[0] || "?"}${names[1] ? ", 2nd " + names[1] : ""}${names[2] ? ", 3rd " + names[2] : ""}`); return }
+    if (m.ev === "over") { const names = m.st.finished.map((s) => this.seats[s]?.name || COLOURS[s] + " (computer)")
+      if (names[0]) { this.wins[names[0]] = (this.wins[names[0]] || 0) + 1; this.lastGame = names.slice(0, 3); localStorage.ir_ludoWins = JSON.stringify(this.wins); localStorage.ir_ludoLast = JSON.stringify(this.lastGame); this.drawWall() } this.ui.banner(`Game over — 1st ${names[0] || "?"}${names[1] ? ", 2nd " + names[1] : ""}${names[2] ? ", 3rd " + names[2] : ""}`); return }
     if (!prev && m.st) this.placeAll()
     this.updateBanner()
   }

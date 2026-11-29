@@ -1,7 +1,7 @@
 // A remote player's presence: the glowing orb from the brief ("Interactive Room — player glow marker brief").
 // The owner is designing the final floating character; when Web/character.glb exists it can replace makeBody().
 import * as THREE from "three"
-import { makeCharacter } from "./crew.js?v=20261129203025"
+import { makeCharacter } from "./crew.js?v=20261129211224"
 
 export const COLOURS = ["#E0503A", "#3BAA55", "#F2C23A", "#3A7BD5", "#9B59D0", "#2BB3A8", "#E86FA0", "#F28C28", "#8B5E3C", "#5A6B8C"]
 
@@ -44,12 +44,13 @@ export class Orb {
     this.light = new THREE.PointLight(col, 0.35, 1.0, 2); this.group.add(this.light)
     this.target = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.t = Math.random() * 10
   }
-  setPose(p, yaw, pitch, riding = false) { this.target.set(p[0], p[1], p[2]); this.yaw = yaw; this.pitch = pitch; this.riding = riding; if (!this.placed) { this.group.position.copy(this.target); this.placed = true } }
+  setPose(p, yaw, pitch, riding = false, onCoaster = false) { this.target.set(p[0], p[1], p[2]); this.yaw = yaw; this.pitch = pitch; this.riding = riding; this.onCoaster = onCoaster; if (!this.placed) { this.group.position.copy(this.target); this.placed = true } }
   update(dt) {
     this.t += dt
     this.group.position.lerp(this.target, Math.min(1, dt * 10))                         // smooth between network updates
     if (this.char) {
       this.char.look.rotation.set(this.pitch * 0.6, this.yaw, 0, "YXZ")
+      const sc = this.onCoaster ? 0.3 : 1; this.group.scale.setScalar(this.group.scale.x + (sc - this.group.scale.x) * Math.min(1, dt * 6))   // small enough to sit in the bucket
       this.char.head.position.y = Math.sin(this.t * 1.1) * 0.006                         // gentle float
       // pinwheel: spins while floating around; owner 29 Nov: off while riding the coaster (eases to a stop)
       this.spin = (this.spin ?? 6) + ((this.riding ? 0 : 6) - (this.spin ?? 6)) * Math.min(1, dt * 1.5)
