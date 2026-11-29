@@ -61,7 +61,7 @@ export class Aarti {
     g.scale.setScalar(1.5); this.pivot = pivot; this.lever = g; this.leverK = 0; this.scene.add(g)
     pivot.rotation.x = -0.45
   }
-  hitLever(ray) { return !!this.lever && ray.intersectObject(this.lever, true).length > 0 }
+  hitLever(ray, maxD = Infinity) { const h = this.lever && ray.intersectObject(this.lever, true)[0]; return !!h && h.distance <= maxD + 0.02 }
   get active() { return this.phase !== "idle" }
   pose() {
     const target = this.wick.clone().add(new THREE.Vector3(0.02, 0.025, 0.02)), away = new THREE.Vector3(-0.78, 0, -0.62).normalize()
@@ -83,16 +83,16 @@ export class Aarti {
   onAct(m) {
     if (!this.ready) return
     if ("lit" in m) { this.setLit(m.lit); if (m.lit) this.toast(`${this.nameOf(m.from)} lit the diya — tap "Do aarati" to join`) }
-    if (m.music) this.toast(`${this.nameOf(m.from)} is playing the aarati — tap ♪ at the shrine to hear it`)
+    if (m.music) this.toast(`${this.nameOf(m.from)} is playing the aarati — tap Aarati music at the shrine to hear it`)
   }
   // ---------------- music: YouTube's own player, small, in the corner
   // the owner's own aarati recording (aarti.m4a, from "aarati music.mp3", 7 min 14 s) — music only, no video
   toggleMusic() {
-    if (!this.audio) { this.audio = new Audio(this.ui.asset("aarti.m4a?v=20261130001616")); this.audio.preload = "auto"; this.audio.volume = 0.85
+    if (!this.audio) { this.audio = new Audio(this.ui.asset("aarti.m4a?v=20261130093910")); this.audio.preload = "auto"; this.audio.volume = 0.85
       this.audio.onended = () => { this.playing = false; this.ui.aartiMusic(false) } }
     if (this.playing) { this.audio.pause(); this.playing = false; this.ui.aartiMusic(false); return }
     clearInterval(this.fade); this.audio.volume = 0.85
-    this.audio.play().then(() => { this.playing = true; this.ui.aartiMusic(true) }).catch(() => this.toast("Tap ♪ again to start the music"))
+    this.audio.play().then(() => { this.playing = true; this.ui.aartiMusic(true) }).catch(() => this.toast("Tap Aarati music again to start it"))
     this.net?.send("act", { what: "aarti", music: true })
   }
   stopMusic() {                                                     // a gentle fade-out, then back to the start

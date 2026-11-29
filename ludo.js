@@ -4,7 +4,7 @@
 // referee — their device rolls every die and applies every move, then tells everyone, so all screens agree. Each player
 // takes a colour and clicks the die on their own device on their turn; colours nobody takes are played by the computer.
 import * as THREE from "three"
-import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261130001616"
+import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261130093910"
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 
 // ---------------------------------------------------------------- rules (port of LudoGame.swift)
@@ -264,9 +264,9 @@ export class Ludo {
   begin() {                                                          // referee: everyone seated → play (empty colours = computer)
     this.st = newState(); this.ui.ludoPanel(null); this.publish({ ev: "start" }); this.turn()
   }
-  click(ray) {
+  click(ray, maxD = Infinity) {
     if (!this.open || !this.st) return false
-    const hit = ray.intersectObjects([this.die, ...this.pawns.flat()], true)[0]; if (!hit) return false
+    const hit = ray.intersectObjects([this.die, ...this.pawns.flat()], true)[0]; if (!hit || hit.distance > maxD + 0.02) return false
     const mine = this.seats[this.st.current]?.id === this.me.id
     if (hit.object === this.die) { if (mine && this.st.phase === "roll") this.roll(); else if (!mine) this.toast(this.whoseTurn()); return true }
     const { seat, pawn } = hit.object.userData

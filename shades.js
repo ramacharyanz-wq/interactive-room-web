@@ -38,9 +38,10 @@ export class Shades {
   }
   find(name) { return this.list.find((s) => s.name === name) }
   /** which blind (if any) a ray hits: its chain handle or its bottom bar */
-  hit(ray) {
+  hit(ray, maxD = Infinity) {
+    if (!this.list) return null
     const targets = this.list.flatMap((s) => [s.grab, s.bar].filter(Boolean))
-    const h = ray.intersectObjects(targets, true)[0]; if (!h) return null
+    const h = ray.intersectObjects(targets, true)[0]; if (!h || h.distance > maxD + 0.02) return null
     for (let o = h.object; o; o = o.parent) if (o.userData.shade) return this.find(o.userData.shade)
     return null
   }

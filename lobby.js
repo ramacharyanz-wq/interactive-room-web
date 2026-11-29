@@ -3,8 +3,8 @@
 // Right / below: your name, then Create a room (a code is made for you; you invite friends with a link) or Join with a
 // code. An invite link (?room=CODE) skips straight to "You're invited". Also used in-room to change character.
 import * as THREE from "three"
-import { makeCharacter, CAST } from "./crew.js?v=20261130001616"
-import { COLOURS } from "./orb.js?v=20261130001616"
+import { makeCharacter, CAST } from "./crew.js?v=20261130093910"
+import { COLOURS } from "./orb.js?v=20261130093910"
 
 const ANIMALS = ["TIGER", "YAK", "RHINO", "EAGLE", "FOX", "WOLF", "LEOPARD", "RAVEN", "COBRA", "PANDA"]
 export const newCode = () => ANIMALS[Math.floor(Math.random() * ANIMALS.length)] + "-" + String(Math.floor(1000 + Math.random() * 9000))
@@ -93,12 +93,18 @@ export function lobby() {
           <div class="seg" role="tablist"><button type="button" data-m="create" class="on">Create a room</button><button type="button" data-m="join">Join with a code</button></div>
           <div class="mode create"><div class="code"><span>Your room code</span><b id="newCode"></b><button type="button" class="ghostbtn" id="copyCode" aria-label="Copy room code" title="Copy">⧉</button><button type="button" class="ghostbtn" id="reroll" aria-label="New code" title="New code">↻</button></div></div>
           <div class="mode join" hidden><input id="cd" maxlength="16" autocapitalize="characters" autocomplete="off" placeholder="e.g. TIGER-4821" enterkeyhint="go"></div>`}
+          <div class="records"></div>
           <div class="err" role="alert"></div>
           <button type="button" class="go" id="go">${invited ? "Join the room" : "Create room"}</button>
           <div id="fsTip">For full screen: tap <b>Share</b> → <b>Add to Home Screen</b>, then open the room from its icon.</div>
         </section>
       </div>`
     const nm = el.querySelector("#nm"); nm.value = localStorage.ir_name || ""
+    // my records, from this device (coaster best, Ludo + card wins)
+    { const R = JSON.parse(localStorage.ir_records || "{}"), lw = JSON.parse(localStorage.ir_ludoWins || "{}"), name = localStorage.ir_name || ""
+      const items = [["Coaster best", localStorage.ir_coinBest ? "रु " + (+localStorage.ir_coinBest).toLocaleString() : "—"], ["Ludo wins", name && lw[name] ? lw[name] : "—"],
+        ["Call Break", R.callbreak ? `${R.callbreak.won}/${R.callbreak.played}` : "—"], ["Jhatpat", R.jhatpat ? `${R.jhatpat.won}/${R.jhatpat.played}` : "—"]]
+      if (items.some(([, v]) => v !== "—")) el.querySelector(".records").innerHTML = items.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("") }
     const picker = characterPicker(el.querySelector(".pick"), { kind: localStorage.ir_kind, colour: localStorage.ir_colour, name: () => nm.value.trim() })
     nm.addEventListener("input", () => picker.refresh())
     let mode = "create", code = newCode()

@@ -1,7 +1,7 @@
 // A remote player's presence: the glowing orb from the brief ("Interactive Room — player glow marker brief").
 // The owner is designing the final floating character; when Web/character.glb exists it can replace makeBody().
 import * as THREE from "three"
-import { makeCharacter } from "./crew.js?v=20261130001616"
+import { makeCharacter } from "./crew.js?v=20261130093910"
 
 export const COLOURS = ["#E0503A", "#3BAA55", "#F2C23A", "#3A7BD5", "#9B59D0", "#2BB3A8", "#E86FA0", "#F28C28", "#8B5E3C", "#5A6B8C"]
 

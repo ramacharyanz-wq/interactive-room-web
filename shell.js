@@ -1,8 +1,9 @@
 // The in-room interface (29 Nov 2026 pro pass): a clean top bar — room chip (tap: people) + Invite · Play · Photos ·
 // Menu — and one sheet component for every panel: a centred card on a computer, a bottom sheet on a phone held upright,
 // a side panel on a phone held sideways. Everything is ≥ 44 px to touch, closes with ✕, Esc or a tap outside.
-import { characterPicker } from "./lobby.js?v=20261130001616"
-import { CAST } from "./crew.js?v=20261130001616"
+import { characterPicker } from "./lobby.js?v=20261130093910"
+import { CAST } from "./crew.js?v=20261130093910"
+import { icon } from "./icons.js?v=20261130093910"
 
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild }
 const ICON = {
@@ -20,8 +21,8 @@ export class Shell {
     const top = h(`<div id="topbar">
       <button class="chip" id="roomChip" aria-label="People in the room">${ICON.people}<span class="rc"></span><span class="count"></span></button>
       <div class="spacer"></div>
-      <button class="ib ludo" data-s="ludo" aria-label="Ludo options" hidden>🎲<span>Ludo</span></button>
-      <button class="ib cards" data-s="cards" aria-label="Card game options" hidden>🃏<span>Cards</span></button>
+      <button class="ib ludo" data-s="ludo" aria-label="Ludo options" hidden>${icon("dice", 20)}<span>Ludo</span></button>
+      <button class="ib cards" data-s="cards" aria-label="Card game options" hidden>${icon("cards", 20)}<span>Cards</span></button>
       <button class="ib" data-s="invite" aria-label="Invite friends">${ICON.invite}<span>Invite</span></button>
       <button class="ib" data-s="play" aria-label="Play a game">${ICON.play}<span>Play</span></button>
       <button class="ib" data-s="photos" aria-label="Photos and wallpapers">${ICON.photos}<span>Photos</span></button>
@@ -40,7 +41,7 @@ export class Shell {
   // ---------------------------------------------------------------- sheets
   open(kind, opt = {}) {
     this.close()
-    const el = h(`<div class="sheetwrap"><div class="sheet" role="dialog" aria-modal="true"><button class="x" aria-label="Close">✕</button><div class="body"></div></div></div>`)
+    const el = h(`<div class="sheetwrap"><div class="sheet" role="dialog" aria-modal="true"><button class="x" aria-label="Close">${icon("close", 18)}</button><div class="body"></div></div></div>`)
     el.onclick = (e) => { if (e.target === el) this.close() }; el.querySelector(".x").onclick = () => this.close()
     document.body.appendChild(el); this.sheet = el; this.kind = kind
     requestAnimationFrame(() => el.classList.add("in"))
@@ -107,11 +108,11 @@ export class Shell {
     const g = this.api.games()
     const card = (id, emoji, title, sub, state) => `<button class="game" data-g="${id}" ${state ? "" : ""}><span class="ge">${emoji}</span><span class="gt"><b>${title}</b><span>${sub}</span></span><span class="gs">${state || ""}</span></button>`
     b.innerHTML = `<h2>Play</h2><div class="games">
-      ${card("callbreak", "♠", "Call Break", "4 players on the bed · spades are trumps", g.callbreak)}
-      ${card("jhatpat", "🃏", "Jhatpat", "Match colour or number · shout झटपट!", g.jhatpat)}
-      ${card("ludo", "🎲", "Ludo", "Up to 4 players · computer fills empty seats", g.ludo)}
-      ${card("coaster", "🎢", "Roller coaster", "Ride the room · catch the रु coins", g.coaster)}
-      ${card("aarti", "🪔", "Do aarati", "Light the diya · play the aarati", g.aarti)}</div>
+      ${card("callbreak", icon("spade", 30), "Call Break", "4 players on the bed · spades are trumps", g.callbreak)}
+      ${card("jhatpat", icon("cards", 30), "Jhatpat", "Match colour or number · shout झटपट!", g.jhatpat)}
+      ${card("ludo", icon("dice", 30), "Ludo", "Up to 4 players · computer fills empty seats", g.ludo)}
+      ${card("coaster", icon("coaster", 30), "Roller coaster", "Ride the room · catch the रु coins", g.coaster)}
+      ${card("aarti", icon("diya", 30), "Do aarati", "Light the diya · play the aarati", g.aarti)}</div>
       <p class="hint">Tip: the brass PLAY lever on the desk opens games too.</p>`
     b.querySelectorAll(".game").forEach((x) => x.onclick = () => { if (x.dataset.g === "ludo" && this.api.ludoState().open) return this.open("ludo"); const cs = this.api.cardsState(); if ((x.dataset.g === "callbreak" || x.dataset.g === "jhatpat") && cs.open && cs.game === x.dataset.g) return this.open("cards"); this.close(); this.api.play(x.dataset.g) })
   }
@@ -142,12 +143,15 @@ export class Shell {
       <div class="mi static"><span><b>Accent colour</b></span><span class="accs">${["saffron", "ocean", "jade", "violet", "rose"].map((a) => `<button class="acc ${this.api.accent() === a ? "on" : ""}" data-acc="${a}" aria-label="${a}"></button>`).join("")}</span></div>
       <div class="mi static"><span><b>Field of view</b><span>how much of the room you see</span></span></div>
       <div class="seg four" data-fovs>${[[52, "Narrow"], [60, "Normal"], [70, "Wide"], [80, "Extra wide"]].map(([v, l]) => `<button data-fov="${v}" class="${this.api.fov() === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="mi static"><span><b>Cards in your hand</b><span>large print is easier to read on a phone</span></span></div>
+      <div class="seg" data-csz>${[["normal", "Normal"], ["large", "Large print"]].map(([v, l]) => `<button data-cs="${v}" class="${this.api.cardSize() === v ? "on" : ""}">${l}</button>`).join("")}</div>
       ${this.api.touch ? "" : tog("scroll", "Reverse scroll", st.scrollRev, "if the wheel moves you the wrong way")}
       ${this.api.canFullscreen ? `<button class="mi" data-a="fs"><span><b>Full screen</b></span><span class="chev">›</span></button>` : ""}
       <button class="mi" data-a="prank"><span><b>Closet prank ${st.armed ? "· armed 🤫" : ""}</b><span>${st.armed ? "tap to disarm" : "arm the ghost in the closet — shh"}</span></span><span class="chev">›</span></button>
       <button class="mi danger" data-a="leave"><span><b>Leave room</b></span></button></div>`
     b.querySelectorAll("[data-g]").forEach((x) => x.onclick = () => { this.api.setGraphics(x.dataset.g); b.querySelectorAll("[data-g]").forEach((y) => y.classList.toggle("on", y === x)) })
     b.querySelectorAll("[data-acc]").forEach((x) => x.onclick = () => { this.api.setAccent(x.dataset.acc); b.querySelectorAll("[data-acc]").forEach((y) => y.classList.toggle("on", y === x)) })
+    b.querySelectorAll("[data-cs]").forEach((x) => x.onclick = () => { this.api.setCardSize(x.dataset.cs); b.querySelectorAll("[data-cs]").forEach((y) => y.classList.toggle("on", y === x)) })
     b.querySelectorAll("[data-fov]").forEach((x) => x.onclick = () => { this.api.setFov(+x.dataset.fov); b.querySelectorAll("[data-fov]").forEach((y) => y.classList.toggle("on", y === x)) })
     b.querySelectorAll("[data-t]").forEach((x) => x.onclick = () => { const on = this.api.toggle(x.dataset.t); x.querySelector(".sw").classList.toggle("on", on) })
     b.querySelectorAll("[data-a]").forEach((x) => x.onclick = () => {
