@@ -416,6 +416,7 @@ class Crew {
 }
 
 const crew = new Crew()
+export const HEAD_SCALE = 0.6
 export const CAST = crew.cast
 export const KINDS = CAST.map((c) => ({ kind: c.kind, animal: c.animal, hex: c.hex }))
 
@@ -424,7 +425,8 @@ export function makeCharacter(kind, hex, name) {
   if (!crew.furBump) crew.furBump = crew.furBumpTex(THREE)
   const group = new THREE.Group(), look = new THREE.Group(), head = new THREE.Group()
   look.add(head); head.rotation.y = Math.PI; group.add(look)
+  look.scale.setScalar(HEAD_SCALE)                                   // owner 29 Nov: smaller head (about 10 cm)
   ;(crew[kind] ? crew[kind] : crew.tiger).call(crew, THREE, head, { hex, name })
-  const tag = crew.nameSprite(THREE, name, hex); tag.position.y = 0.25; group.add(tag)
+  const tag = crew.nameSprite(THREE, name, hex); tag.position.y = 0.16; tag.scale.multiplyScalar(0.8); group.add(tag)
   return { group, look, head, prop: head.userData.prop, tag }
 }

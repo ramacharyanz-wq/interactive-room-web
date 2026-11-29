@@ -169,7 +169,7 @@ stickEl.addEventListener("pointerup", () => { stick = null; knob.style.transform
 // Q/C down); switch the fan off (F) and you drop and land on whatever is below — carpet, bed, desk, sill — for a
 // close first-person look, gliding over that surface; you can't climb onto something taller without the fan.
 let fan = true, vy = 0
-const HEAD = 0.09, CEIL = 2.32, down = new THREE.Raycaster(); down.far = 3
+const HEAD = 0.055, CEIL = 2.32, down = new THREE.Raycaster(); down.far = 3
 function groundAt(x, z, fromY) {
   if (!room) return 0
   down.set(new THREE.Vector3(x, fromY, z), new THREE.Vector3(0, -1, 0))
