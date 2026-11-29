@@ -186,8 +186,9 @@ function walk(dt) {
   if (keys.has(" ") || keys.has("e") || upHeld) u += 1; if (keys.has("q") || keys.has("c") || downHeld) u -= 1
   if (stick) { f -= stick.y; s += stick.x }
   const speed = (fan ? 1.2 : 0.6) * dt * (keys.has("shift") ? 2 : 1)
-  let nx = eye.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed
-  let nz = eye.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed
+  const wf = wheelF * (fan ? 1 : 0.5), ws = wheelS * (fan ? 1 : 0.5); wheelF = wheelS = 0    // scroll steps, in metres
+  let nx = eye.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed + (-Math.sin(yaw) * wf + Math.cos(yaw) * ws)
+  let nz = eye.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed + (-Math.cos(yaw) * wf - Math.sin(yaw) * ws)
   nx = Math.max(BOUNDS.x[0], Math.min(BOUNDS.x[1], nx)); nz = Math.max(BOUNDS.z[0], Math.min(BOUNDS.z[1], nz))
   if (fan) {
     eye.x = nx; eye.z = nz
@@ -206,6 +207,24 @@ function walk(dt) {
   camera.position.copy(eye); camera.rotation.set(pitch, yaw, 0)
 }
 let upHeld = false, downHeld = false
+// same mouse as the Mac app: two-finger scroll / wheel moves you (up/down = forward/back, sideways = strafe),
+// double-click jumps back to the start view, and the pointer turns into a hand over anything you can click
+let wheelF = 0, wheelS = 0
+renderer.domElement.addEventListener("wheel", (e) => {
+  e.preventDefault(); if (e.ctrlKey) return                               // pinch: no page zoom
+  const k = e.deltaMode === 1 ? 0.3 : 0.01                                // lines vs pixels
+  wheelF += -e.deltaY * k; wheelS += e.deltaX * k
+}, { passive: false })
+const START = { x: 2.7, y: EYE, z: 0.35, yaw: Math.PI * 0.85, pitch: -0.05 }
+renderer.domElement.addEventListener("dblclick", () => { eye.set(START.x, START.y, START.z); yaw = START.yaw; pitch = START.pitch; vy = 0; if (!fan) setFan(true) })
+const hoverRay = new THREE.Raycaster(); let hoverT = 0
+renderer.domElement.addEventListener("pointermove", (e) => {
+  if (drag || !room || performance.now() - hoverT < 90) return; hoverT = performance.now()
+  hoverRay.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera)
+  const h = hoverRay.intersectObject(room, true)[0]; let clickable = false
+  for (let o = h?.object; o; o = o.parent) if (/^(Closet(Left|Right)|Switch(Plate|Rocker))/.test(o.name) || (MEDIA && slotOf(o))) { clickable = true; break }
+  renderer.domElement.style.cursor = clickable ? "pointer" : "grab"
+})
 function phoneButtons() {                                                 // phones: fan, up, down
   const wrap = document.createElement("div"); wrap.id = "flyBtns"
   wrap.style.cssText = "position:fixed;right:22px;bottom:26px;display:none;flex-direction:column;gap:10px;z-index:5"
