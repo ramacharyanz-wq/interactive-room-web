@@ -49,7 +49,7 @@ scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnviron
 scene.environmentIntensity = 0.6
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 0.9))
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.6); sun.position.set(1.5, 4, 6); scene.add(sun)
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.02, 60); camera.rotation.order = "YXZ"
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.004, 60); camera.rotation.order = "YXZ"
 addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight) })
 
 const shared = { closet: false, lights: false }
@@ -169,7 +169,7 @@ stickEl.addEventListener("pointerup", () => { stick = null; knob.style.transform
 // Q/C down); switch the fan off (F) and you drop and land on whatever is below — carpet, bed, desk, sill — for a
 // close first-person look, gliding over that surface; you can't climb onto something taller without the fan.
 let fan = true, vy = 0
-const HEAD = 0.055, CEIL = 2.32, down = new THREE.Raycaster(); down.far = 3
+const HEAD = 0.011, CEIL = 2.32, down = new THREE.Raycaster(); down.far = 3
 function groundAt(x, z, fromY) {
   if (!room) return 0
   down.set(new THREE.Vector3(x, fromY, z), new THREE.Vector3(0, -1, 0))
