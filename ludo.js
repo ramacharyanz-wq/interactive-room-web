@@ -4,6 +4,7 @@
 // referee — their device rolls every die and applies every move, then tells everyone, so all screens agree. Each player
 // takes a colour and clicks the die on their own device on their turn; colours nobody takes are played by the computer.
 import * as THREE from "three"
+import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261129225936"
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 
 // ---------------------------------------------------------------- rules (port of LudoGame.swift)
@@ -156,7 +157,7 @@ export class Ludo {
     Object.assign(this, { scene, room, net, me, nameOf, toast, ui })
     this.root = new THREE.Group(); this.root.position.copy(C); this.root.visible = false; scene.add(this.root)
     this.open = false; this.k = 0; this.host = null; this.seats = [null, null, null, null]; this.st = null; this.anims = []
-    this.build(); this.deskItems(); this.makeWall()
+    this.build(); this.deskItems(); this.makeWall(); sfxPreload("woodHeavy", "plank")
     this.send("want")                                                 // my room just finished loading: is a game already on?
   }
   build() {
@@ -232,7 +233,7 @@ export class Ludo {
       for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len)
       const n = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); n.buffer = b; f.type = "bandpass"; f.frequency.value = 900; f.Q.value = 0.7; g.gain.value = 0.10
       n.connect(f).connect(g).connect(a.destination); n.start(t + (open ? 0 : 0.9)) } catch {}
-    const thud = () => { tock(150, 0.25, 0.5); tock(95, 0.3, 0.35) }
+    const thud = () => { sfx("woodHeavy", { vol: 0.75, spread: 0.03 }); sfx("plank", { vol: 0.35, delay: 0.05 }) }
     if (open) { setTimeout(thud, 650); for (let i = 0; i < 16; i++) setTimeout(() => tock(560 + Math.random() * 160, 0.06, 0.22), 950 + i * 55) }
     else { for (let i = 0; i < 16; i++) setTimeout(() => tock(520 + Math.random() * 160, 0.05, 0.18), i * 45); setTimeout(thud, 800) }
   }

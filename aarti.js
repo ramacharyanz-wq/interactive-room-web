@@ -2,10 +2,10 @@
 // malas on the temple shelf. Tap it: the view glides to a kneeling spot in front of Ganesh and the brass diya lights —
 // nested flame shells (orange skin, golden body, white-hot core, blue root at the wick), a soft halo and a warm
 // flickering light on the shelf. The music card plays the aarati (https://youtu.be/H9tWRGxuKTw) in YouTube's own small
-// player. Esc / ✕ glides back to where you were. Shared: friends see the diya lit and get a nudge to join the music.
+// recording (aarti.m4a, the owner's file). Esc / ✕ glides back to where you were. Shared: friends see the diya lit and
+// get a nudge to join the music.
 import * as THREE from "three"
 
-const VIDEO = "H9tWRGxuKTw"
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t) }
 function teardrop(r, h) {                                   // round belly low, drawn up to a fine tip
   const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24, y = t * h, w = r * Math.sin(Math.PI * Math.pow(t, 0.62)) * Math.pow(1 - t, 0.35); pts.push(new THREE.Vector2(Math.max(0, w), y)) }
@@ -86,18 +86,19 @@ export class Aarti {
     if (m.music) this.toast(`${this.nameOf(m.from)} is playing the aarati — tap ♪ at the shrine to hear it`)
   }
   // ---------------- music: YouTube's own player, small, in the corner
+  // the owner's own aarati recording (aarti.m4a, from "aarati music.mp3", 7 min 14 s) — music only, no video
   toggleMusic() {
-    if (this.player && this.playing) { this.player.pauseVideo(); this.playing = false; this.ui.aartiMusic(false); return }
-    if (this.player) { this.player.playVideo(); this.playing = true; this.ui.aartiMusic(true); return }
-    const box = document.createElement("div"); box.id = "aartiPlayer"
-    box.style.cssText = "position:fixed;z-index:6;left:calc(14px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));width:200px;height:113px;border-radius:12px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.4)"
-    const inner = document.createElement("div"); inner.id = "aartiYT"; box.appendChild(inner); document.body.appendChild(box)
-    const make = () => { this.player = new YT.Player("aartiYT", { width: 200, height: 113, videoId: VIDEO, playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
-      events: { onReady: (e) => { e.target.setVolume(85); e.target.playVideo() }, onError: () => { this.toast("This video can't play here — opening it on YouTube"); open("https://youtu.be/" + VIDEO, "_blank") } } }) }
-    if (window.YT?.Player) make(); else { window.onYouTubeIframeAPIReady = make; const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(s) }
-    this.playing = true; this.ui.aartiMusic(true); this.net?.send("act", { what: "aarti", music: true })
+    if (!this.audio) { this.audio = new Audio(this.ui.asset("aarti.m4a?v=20261129225936")); this.audio.preload = "auto"; this.audio.volume = 0.85
+      this.audio.onended = () => { this.playing = false; this.ui.aartiMusic(false) } }
+    if (this.playing) { this.audio.pause(); this.playing = false; this.ui.aartiMusic(false); return }
+    clearInterval(this.fade); this.audio.volume = 0.85
+    this.audio.play().then(() => { this.playing = true; this.ui.aartiMusic(true) }).catch(() => this.toast("Tap ♪ again to start the music"))
+    this.net?.send("act", { what: "aarti", music: true })
   }
-  stopMusic() { if (this.player) { try { this.player.stopVideo() } catch {} } $rm("#aartiPlayer"); this.player = null; this.playing = false }
+  stopMusic() {                                                     // a gentle fade-out, then back to the start
+    const a = this.audio; this.playing = false; if (!a || a.paused) return
+    clearInterval(this.fade); this.fade = setInterval(() => { a.volume = Math.max(0, a.volume - 0.06); if (a.volume <= 0.01) { clearInterval(this.fade); a.pause(); a.currentTime = 0 } }, 60)
+  }
   // ---------------- per frame (true while it owns the camera)
   tick(dt) {
     if (!this.ready) return false

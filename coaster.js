@@ -6,6 +6,7 @@
 // ones; caught coins arc into the bucket. Score on the handwritten wall board, best + name kept.
 // Shared: the build, and the ride itself (one rider at a time; everyone sees the bucket go round with them in it).
 import * as THREE from "three"
+import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261129225936"
 
 const Q_DEBUG = new URLSearchParams(location.search).has("debug")
 const ZONES = { station: 1, brake: 2, trim: 3, chain: 4 }
@@ -87,7 +88,7 @@ function coinProto(c, set) {
 // ---------------------------------------------------------------- the wall board (Scoreboard), handwritten
 class Board {
   constructor(scene) {
-    this.cv = document.createElement("canvas"); this.cv.width = 1024; this.cv.height = 900
+    this.cv = document.createElement("canvas"); this.cv.width = 640; this.cv.height = 563        // drawn at 1024×900, stored lighter
     this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.405), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, toneMapped: false }))
     this.root = new THREE.Group(); this.root.add(this.mesh); this.mesh.position.set(0.01, 0.13, 0)
@@ -96,11 +97,13 @@ class Board {
     this.best = +(localStorage.ir_coinBest || 0); this.bestName = localStorage.ir_coinBestName || ""
     this.set(0, 0, 0)
   }
-  set(score, taken, total) { this.score = score; this.taken = taken; this.total = total; this.draw() }
+  // the wall redraws at most ~once a second during a ride (a redraw + upload on every catch made phones hitch)
+  set(score, taken, total, now = false) { this.score = score; this.taken = taken; this.total = total; this.dirty = true; if (now) this.flush() }
+  flush() { if (!this.dirty) return; this.dirty = false; this.lastDraw = performance.now(); this.draw() }
   record(score, name) { if (score <= this.best) return false; this.best = score; this.bestName = name || ""; localStorage.ir_coinBest = score; localStorage.ir_coinBestName = this.bestName; this.draw(); return true }
   draw() {
     const g = this.cv.getContext("2d"), W = 1024, ink = "#2B2420", muted = "rgba(43,36,32,.55)"
-    g.clearRect(0, 0, W, 900); g.fillStyle = ink; g.textBaseline = "alphabetic"
+    g.setTransform(0.625, 0, 0, 0.625, 0, 0); g.clearRect(0, 0, W, 900); g.fillStyle = ink; g.textBaseline = "alphabetic"
     g.font = "600 64px Caveat, 'Bradley Hand', cursive"; g.fillStyle = muted; g.fillText("coin ride", 40, 90)
     g.fillStyle = ink; g.font = "700 150px Caveat, 'Bradley Hand', cursive"; g.fillText(`रु ${this.score.toLocaleString()}`, 40, 280)
     const bw = 900, p = this.total ? this.taken / this.total : 0
@@ -125,7 +128,7 @@ export class Coaster {
     this.load()
   }
   async load() {
-    const [j, set] = await Promise.all([fetch(this.ui.asset("coaster.json?v=20261129221424")).then((r) => r.json()), fetch(this.ui.asset("coin_set.json?v=20261129221424")).then((r) => r.json())])
+    const [j, set] = await Promise.all([fetch(this.ui.asset("coaster.json?v=20261129225936")).then((r) => r.json()), fetch(this.ui.asset("coin_set.json?v=20261129225936")).then((r) => r.json())])
     const P = { p: j.p.map(V), t: smoothLoop(j.t.map(V), 4).map((v) => v.normalize()), ds: j.ds, length: j.length, g: j.g, eye: j.eye, stopS: j.stop_s ?? 0.16, zone: j.zone.map((z) => ZONES[z] || 0) }
     P.u = smoothLoop(j.u.map(V), 8).map((u, i) => u.addScaledVector(P.t[i], -u.dot(P.t[i])).normalize())
     this.path = P
@@ -149,6 +152,7 @@ export class Coaster {
     this.makeCoins(protos)
     this.board = new Board(this.scene); this.board.set(0, 0, this.coins.length); this.board.root.visible = false
     this.aim = new THREE.Mesh(new THREE.RingGeometry(0.0125, 0.0145, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false })); this.aim.visible = false; this.scene.add(this.aim)
+    sfxPreload("metalLight", "metalMedium", "metalHeavy", "plate")
     this.hideAll(); this.ready = true
     this.net?.send("act", { what: "coaster", op: "want" })                  // is the track already built in this room?
   }
@@ -223,14 +227,16 @@ export class Coaster {
       const a = reverse ? 1 - smooth(x) : x <= 0 ? 0 : x >= 1 ? 1 : easeOutBack(x)
       if (x < 1) done = false
       const sc = Math.max(0.001, a), b = this.chunkBase[k]
-      if (x > 0 && !c.userData.sounded) { c.userData.sounded = true; SND.clank(reverse ? 0.6 : 1) }
+      if (x > 0 && !c.userData.sounded) { c.userData.sounded = true                                  // a recorded metal clank per piece
+        sfx(k % 7 === 0 ? "metalMedium" : "metalLight", { vol: reverse ? 0.32 : 0.5, rate: reverse ? 1.15 : 1 })
+        if (!reverse && k % 9 === 4) sfx("plate", { vol: 0.25, delay: 0.09 }) }
       c.visible = a > 0.002; c.scale.setScalar(sc)
       c.position.copy(b.pivot).addScaledVector(b.pos.clone().sub(b.pivot), sc); c.position.y += (1 - Math.min(1, Math.max(0, reverse ? 1 - x : x))) * 0.05
     })
     return done
   }
-  build(remote = false) { if (!this.ready || this.phase !== "idle") return; this.phase = "building"; this.phaseT = 0; this.chunks.forEach((c) => c.userData.sounded = false); SND.startWhir(); if (!remote) this.net?.send("act", { what: "coaster", op: "build" }) }
-  unbuild(remote = false) { if (this.phase !== "ready" || this.rider) return; this.phase = "unbuilding"; this.phaseT = 0; this.chunks.forEach((c) => c.userData.sounded = false); SND.startWhir(); this.ui.rideButton(null); if (!remote) this.net?.send("act", { what: "coaster", op: "unbuild" }) }
+  build(remote = false) { if (!this.ready || this.phase !== "idle") return; this.phase = "building"; this.phaseT = 0; this.chunks.forEach((c) => c.userData.sounded = false); if (!remote) this.net?.send("act", { what: "coaster", op: "build" }) }
+  unbuild(remote = false) { if (this.phase !== "ready" || this.rider) return; this.phase = "unbuilding"; this.phaseT = 0; this.chunks.forEach((c) => c.userData.sounded = false); this.ui.rideButton(null); if (!remote) this.net?.send("act", { what: "coaster", op: "unbuild" }) }
   get busy() { return this.phase !== "idle" }
 
   // ---------------- multiplayer
@@ -253,7 +259,8 @@ export class Coaster {
     if (this.rider && this.rider !== this.me.id) { this.toast(`${this.nameOf(this.rider)} is on the coaster — wait for your turn`); return }
     this.saved = view; this.rider = this.me.id; this.net?.send("act", { what: "coaster", op: "ride" })
     Object.assign(this.st, { s: this.path.stopS, v: 0, throttle: 0, travelled: 0, lapArmed: false, stopped: true, lean: 0, jh: 0, jv: 0, score: 0, combo: 0, brake: 0, rev: 0, reversing: false })
-    this.resetCoins(); this.board.set(0, 0, this.coins.length); this.ui.ride(true, this); this.ui.rideButton(null)
+    try { actx ||= new AudioContext(); actx.resume?.(); tone([440], 0.01, 0.0001) } catch {}                // warm the sound engine now, not on the first coin
+    this.resetCoins(); this.board.set(0, 0, this.coins.length, true); this.ui.ride(true, this); this.ui.rideButton(null)
     this.flyFrom = { p: this.camera.position.clone(), q: this.camera.quaternion.clone() }; this.phase = "flyingIn"; this.phaseT = 0; RIDE.start()
     if (this.bail) this.bail.visible = false; this.aim.visible = true
   }
@@ -357,8 +364,8 @@ export class Coaster {
       else if (c.state === 3) { c.t += dt; c.e.position.y -= dt * dt * 60 * c.t; c.e.rotateZ(dt * 8); if (c.t > 0.8) { c.e.visible = false; c.state = 4 } }
     }
     switch (this.phase) {
-      case "building": this.setLever(smooth(this.phaseT / 0.25)); if (this.animateBuild(this.phaseT - 0.3, false)) { SND.stopWhir(); SND.clank(1.3); if (this.car) this.car.visible = true; this.st.s = this.path.stopS; this.placeCar(); this.phase = "ready"; this.built = true; this.coinRoot.visible = true; this.board.root.visible = true } break
-      case "unbuilding": if (this.car) this.car.visible = false; this.coinRoot.visible = false; this.board.root.visible = false; if (this.animateBuild(this.phaseT, true)) { SND.stopWhir(); this.hideAll() } break
+      case "building": this.setLever(smooth(this.phaseT / 0.25)); if (this.animateBuild(this.phaseT - 0.3, false)) { sfx("metalHeavy", { vol: 0.75, spread: 0.02 }); if (this.car) this.car.visible = true; this.st.s = this.path.stopS; this.placeCar(); this.phase = "ready"; this.built = true; this.coinRoot.visible = true; this.board.root.visible = true } break
+      case "unbuilding": if (this.car) this.car.visible = false; this.coinRoot.visible = false; this.board.root.visible = false; if (this.animateBuild(this.phaseT, true)) { sfx("plate", { vol: 0.4 }); this.hideAll() } break
       case "flyingIn": {
         const k = smooth(this.phaseT / 1.4), e = this.eyePose()
         this.camera.near = 0.002; this.camera.fov = 60 + 14 * k; this.camera.updateProjectionMatrix()
@@ -377,6 +384,7 @@ export class Coaster {
         const lined = this.linedUp(); this.aim.material.color.set(lined ? 0xffcc40 : 0xffffff); this.aim.scale.setScalar(lined ? 1 + 0.08 * Math.sin(t * 14) : 1)
         if (st.jh > 0.001 && !this.wasAir) SND.whoosh(); if (st.jh <= 0.001 && this.wasAir) SND.thud(); this.wasAir = st.jh > 0.001
         this.ui.rideHud(st, Math.round(Math.abs(st.v) * 17 * 3.6))
+        if (this.board.dirty && (st.stopped || performance.now() - this.board.lastDraw > 6000)) this.board.flush()   // the wall catches up when you stop
         RIDE.set(st.stopped ? 0 : st.v, this.sample(st.s).zone === 4)
         if (t - (this.lastSend || 0) > 0.1) { this.lastSend = t; this.net?.send("act", { what: "coaster", op: "pos", s: st.s, lean: st.lean, jh: st.jh }) }
         return true

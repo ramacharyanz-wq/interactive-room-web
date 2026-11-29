@@ -3,12 +3,14 @@
 // Right / below: your name, then Create a room (a code is made for you; you invite friends with a link) or Join with a
 // code. An invite link (?room=CODE) skips straight to "You're invited". Also used in-room to change character.
 import * as THREE from "three"
-import { makeCharacter, CAST } from "./crew.js?v=20261129221424"
-import { COLOURS } from "./orb.js?v=20261129221424"
+import { makeCharacter, CAST } from "./crew.js?v=20261129225936"
+import { COLOURS } from "./orb.js?v=20261129225936"
 
 const ANIMALS = ["TIGER", "YAK", "RHINO", "EAGLE", "FOX", "WOLF", "LEOPARD", "RAVEN", "COBRA", "PANDA"]
 export const newCode = () => ANIMALS[Math.floor(Math.random() * ANIMALS.length)] + "-" + String(Math.floor(1000 + Math.random() * 9000))
 export const cleanCode = (s) => s.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 16)
+/** the one true form of a room code: COBRA9185, cobra 9185, Cobra-9185 → COBRA-9185 (owner: a missing dash put friends in different rooms) */
+export const canonCode = (s) => { const t = String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); const m = t.match(/^([A-Z]+)(\d+)$/); return m ? `${m[1]}-${m[2]}`.slice(0, 16) : cleanCode(String(s || "").trim()) }
 
 /** a live, turning 3D preview of one character on its own small canvas */
 export class Preview {
@@ -79,7 +81,7 @@ export function characterPicker(root, { kind, colour, name }, onChange) {
 /** the start screen; resolves with { name, colour, kind, room, created } */
 export function lobby() {
   return new Promise((resolve) => {
-    const Q = new URLSearchParams(location.search), invited = cleanCode(Q.get("room") || "")
+    const Q = new URLSearchParams(location.search), invited = canonCode(Q.get("room") || "")
     const el = document.getElementById("join"); el.innerHTML = `
       <div class="lobby">
         <section class="pick"></section>
@@ -108,11 +110,11 @@ export function lobby() {
       el.querySelector(".mode.create").hidden = mode !== "create"; el.querySelector(".mode.join").hidden = mode !== "join"
       el.querySelector("#go").textContent = mode === "create" ? "Create room" : "Join room"; if (mode === "join") el.querySelector("#cd").focus()
     })
-    const cd = el.querySelector("#cd"); if (cd) { cd.value = localStorage.ir_room || ""; cd.addEventListener("input", () => cd.value = cleanCode(cd.value)) }
+    const cd = el.querySelector("#cd"); if (cd) { cd.value = localStorage.ir_room || ""; cd.addEventListener("input", () => cd.value = cleanCode(cd.value)); cd.addEventListener("blur", () => cd.value = canonCode(cd.value)) }
     const err = (m) => { el.querySelector(".err").textContent = m || "" }
     const submit = () => {
       const name = nm.value.trim(); if (!name) { err("Type your name first"); nm.focus(); return }
-      const room = invited || (mode === "create" ? code : cleanCode(cd.value)); if (room.length < 4) { err("Room codes are at least 4 letters"); cd?.focus(); return }
+      const room = invited || (mode === "create" ? code : canonCode(cd.value)); if (cd) cd.value = room; if (room.length < 4) { err("Room codes are at least 4 letters"); cd?.focus(); return }
       localStorage.ir_name = name; localStorage.ir_kind = picker.kind; localStorage.ir_colour = picker.colour; localStorage.ir_room = room
       picker.dispose(); resolve({ name, colour: picker.colour, kind: picker.kind, room, created: !invited && mode === "create" })
     }

@@ -1,8 +1,8 @@
 // The in-room interface (29 Nov 2026 pro pass): a clean top bar — room chip (tap: people) + Invite · Play · Photos ·
 // Menu — and one sheet component for every panel: a centred card on a computer, a bottom sheet on a phone held upright,
 // a side panel on a phone held sideways. Everything is ≥ 44 px to touch, closes with ✕, Esc or a tap outside.
-import { characterPicker } from "./lobby.js?v=20261129221424"
-import { CAST } from "./crew.js?v=20261129221424"
+import { characterPicker } from "./lobby.js?v=20261129225936"
+import { CAST } from "./crew.js?v=20261129225936"
 
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild }
 const ICON = {
