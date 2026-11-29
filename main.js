@@ -4,19 +4,19 @@ import * as THREE from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js"
-import { Net, makeId } from "./net.js"
+import { Net, makeId } from "./net.js?v=20261129203025"
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh"
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast   // fast hit tests
-import { Orb, COLOURS } from "./orb.js"
-import { KINDS } from "./crew.js"
-import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js"
+import { Orb, COLOURS } from "./orb.js?v=20261129203025"
+import { KINDS } from "./crew.js?v=20261129203025"
+import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261129203025"
 
 const Q = new URLSearchParams(location.search)
 const CFG = window.ROOM_CONFIG || {}                       // config.js (optional): { roomUrl, supabaseUrl, supabaseKey }
 const PHONE = matchMedia("(pointer: coarse)").matches
 // public room (no personal photos); phones get the light copy (images ≤ 1024 px) — the full one needs ~590 MB of
 // graphics memory and phone browsers give up (black screen)
-const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb" : "room.glb")
+const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261129203025" : "room.glb?v=20261129203025")
 const EYE = 1.55, BOUNDS = { x: [0.2, 2.9], z: [0.2, 3.16] }   // the real room: 3.10 x 3.36 m (same limits as the Mac app)
 const $ = (s) => document.querySelector(s)
 
@@ -46,12 +46,16 @@ form.onsubmit = (e) => {
 if (Q.get("name") && Q.get("room")) queueMicrotask(() => { form.name.value = Q.get("name"); form.room.value = Q.get("room"); if (Q.get("kind")) form.kind.value = Q.get("kind"); form.requestSubmit() })
 
 // ---------------------------------------------------------------- scene
-const renderer = new THREE.WebGLRenderer({ antialias: !PHONE, powerPreference: "high-performance" })
-renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.25 : 2)); renderer.setSize(innerWidth, innerHeight)
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" })
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight)   // phones too: crisp (owner: 1.25 looked low quality)
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0
 document.body.prepend(renderer.domElement)
 // if the phone's browser still runs out of graphics memory, say so instead of a silent black screen
-renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); const l = document.querySelector("#loading"); l.innerHTML = "Your phone ran out of graphics memory.<br><u>Tap to reload</u>"; l.style.pointerEvents = "auto"; l.onclick = () => location.reload() })
+renderer.domElement.addEventListener("webglcontextlost", (e) => {
+  e.preventDefault()
+  if (!Q.has("lite")) { const u = new URL(location.href); u.searchParams.set("lite", "1"); location.replace(u.href); return }   // try once in light mode
+  const l = document.querySelector("#loading"); l.innerHTML = "Your phone ran out of graphics memory.<br><u>Tap to reload</u>"; l.style.pointerEvents = "auto"; l.onclick = () => location.reload()
+})
 addEventListener("error", (e) => { const l = document.querySelector("#loading"); if (l && !l.textContent) l.textContent = "Something went wrong: " + (e.message || "error") })
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
 // Lighting copied from the Mac app (RoomScene.daylight + skyLight), so the web room looks the same: the same CC0 sky
@@ -59,7 +63,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
 // three soft daylight fills, in the Mac's proportions (5200 : 650 : 1100 : 600). Baked walls / ceiling / carpet are
 // shown exactly as rendered in Blender and are not lit again.
 const pmrem = new THREE.PMREMGenerator(renderer)
-new RGBELoader().load("sky_1k.hdr", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
+new RGBELoader().load("sky_1k.hdr?v=20261129203025", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
 scene.environmentIntensity = 0.5
 const LUX = 2.15 / 5200
 function dl(lux, col, from, to) { const l = new THREE.DirectionalLight(col, lux * LUX); l.position.set(...from); l.target.position.set(...to); scene.add(l, l.target); return l }
@@ -83,6 +87,12 @@ function prepareRoom(root, extra = false) {
     if (!o.isMesh) return
     let lm = false, path = ""; for (let p = o; p; p = p.parent) { if (p.name.startsWith("LM_")) lm = true; path = "/" + p.name + path }
     const tune = (fn) => { const arr = Array.isArray(o.material) ? o.material : [o.material]; const out = arr.map((m) => { const c = m.clone(); fn(c); return c }); o.material = Array.isArray(o.material) ? out : out[0] }
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m?.map) m.map.anisotropy = PHONE ? 4 : 8   // sharp at glancing angles
+    if (Q.has("lite")) for (const m of Array.isArray(o.material) ? o.material : [o.material]) for (const k of ["map", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"]) {
+      const t = m?.[k], im = t?.image; if (!im || !im.width || Math.max(im.width, im.height) <= 1024 || t.userData.small) continue
+      const sc = 1024 / Math.max(im.width, im.height), c = document.createElement("canvas"); c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc)
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); t.image = c; t.userData.small = true; t.needsUpdate = true
+    }
     // phones: skip the fine surface-relief maps (about half the graphics memory, barely visible on a small screen)
     if (PHONE) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m?.normalMap) { m.normalMap.dispose(); m.normalMap = null; m.needsUpdate = true }
     // Blender exports a white "sheen" on leather / cloth that the Mac's USD never shows (black leather went silver): off
@@ -235,7 +245,7 @@ function hideStick() { stick = null; knob.style.transform = ""; Object.assign(st
 // Flying and landing (owner 29 Nov 2026): fan on = fly anywhere (Space/E up, Q/C down); fan off (F) = drop and land on
 // whatever is below — carpet, bed, desk, sill — gliding over that surface; no climbing onto taller things without the fan.
 let fan = true, vy = 0
-const HEAD = 0.011, CEIL = 2.32, down = new THREE.Raycaster(); down.far = 3; down.firstHitOnly = true
+const HEAD = 0.036, CEIL = 2.32, down = new THREE.Raycaster(); down.far = 3; down.firstHitOnly = true
 const DOWN = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3()
 function groundAt(x, z, fromY) {
   if (!room) return 0
@@ -249,8 +259,8 @@ addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "f" && !e.repea
 let upHeld = false, downHeld = false, wheelF = 0, wheelS = 0
 // wheel forward = move forward. macOS "natural scrolling" flips the wheel and a page can't detect it, so Macs default to
 // the flipped sign; I swaps it and the choice is remembered on this device. Scroll glides (no jumps).
-let scrollSign = +(localStorage.ir_scroll || (/Mac/.test(navigator.platform) ? 1 : -1))
-addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "i" && !e.repeat && !$("#join") && !typing()) { scrollSign = -scrollSign; localStorage.ir_scroll = scrollSign; toast("Scroll direction flipped") } })
+let scrollSign = +(localStorage.ir_scroll2 || -1)                      // owner 29 Nov: wheel forward must move forward on his Mac too
+addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "i" && !e.repeat && !$("#join") && !typing()) { scrollSign = -scrollSign; localStorage.ir_scroll2 = scrollSign; toast("Scroll direction flipped") } })
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault(); if (e.ctrlKey) return                               // pinch: no page zoom
   const k = e.deltaMode === 1 ? 0.25 : 0.008; glide = null
