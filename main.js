@@ -5,6 +5,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
 import { Net, makeId } from "./net.js"
+import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh"
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast   // fast hit tests
 import { Orb, COLOURS } from "./orb.js"
 import { KINDS } from "./crew.js"
 import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js"
@@ -34,7 +36,7 @@ form.onsubmit = (e) => {
   const name = form.name.value.trim(), room = form.room.value.trim().toUpperCase()
   const kind = form.kind.value
   localStorage.ir_name = name; localStorage.ir_room = room; localStorage.ir_colour = colour; localStorage.ir_kind = kind
-  $("#join").remove(); start({ id: makeId(), name, colour, kind }, room)
+  goLandscape(); $("#join").remove(); checkRotate(); start({ id: makeId(), name, colour, kind }, room)
 }
 
 // testing / shared links: ?name=Ram&room=RAM-1 joins straight away; ?at=x,z,yaw places the view
@@ -42,15 +44,15 @@ if (Q.get("name") && Q.get("room")) queueMicrotask(() => { form.name.value = Q.g
 
 // ---------------------------------------------------------------- scene
 const renderer = new THREE.WebGLRenderer({ antialias: true })
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight)
+renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia("(pointer: coarse)").matches ? 1.5 : 2)); renderer.setSize(innerWidth, innerHeight)
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0
 document.body.prepend(renderer.domElement)
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
-scene.environmentIntensity = 0.6
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 0.9))
-const sun = new THREE.DirectionalLight(0xfff4e0, 1.6); sun.position.set(1.5, 4, 6); scene.add(sun)
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.004, 60); camera.rotation.order = "YXZ"
+scene.environmentIntensity = 0.32
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 0.18))          // a whisper of fill: the Mac keeps blacks deep
+const sun = new THREE.DirectionalLight(0xfff4e0, 1.25); sun.position.set(1.5, 4, 6); scene.add(sun)
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.004, 60); camera.rotation.order = "YXZ"
 addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight) })
 
 const shared = { closet: false, lights: false }
@@ -67,11 +69,11 @@ function prepareRoom(root, extra = false) {
     let lm = false; for (let p = o; p; p = p.parent) if (p.name.startsWith("LM_")) lm = true
     const m = o.material
     if (lm && m.map) {                                            // baked Cycles lighting: show the texture exactly as rendered
-      o.material = new THREE.MeshBasicMaterial({ map: m.map })
-    } else if (/Pane/.test(o.name) && !/Panel/.test(o.name)) {  // window glass
-      o.material = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0, transparent: true, opacity: 0.12, roughness: 0.05 })
+      o.material = new THREE.MeshBasicMaterial({ map: m.map, toneMapped: false })   // as baked, like the Mac (no extra tone curve)
+    } else if ((/Pane/.test(o.name) && !/Panel/.test(o.name)) || /Glass$/.test(o.name)) {  // window + sliding-door glass
+      o.material = new THREE.MeshBasicMaterial({ color: 0xdfe8ee, transparent: true, opacity: 0.035, depthWrite: false })   // clear glass, no milky film
     } else if (/Outside/.test(o.name) && m.map) {
-      o.material = new THREE.MeshBasicMaterial({ map: m.map })
+      o.material = new THREE.MeshBasicMaterial({ map: m.map, toneMapped: false })
     }
   })
   if (extra) return
@@ -138,6 +140,8 @@ async function load(code) {
   const draco = new DRACOLoader().setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.7/")
   new GLTFLoader().setDRACOLoader(draco).load(url, (g) => {
     scene.add(g.scene); prepareRoom(g.scene); room = g.scene; $("#loading").textContent = ""
+    { const meshes = []; g.scene.traverse((m) => m.isMesh && meshes.push(m))                // speed up hit tests, a few at a time
+      const step = () => { for (const m of meshes.splice(0, 60)) try { m.geometry.computeBoundsTree() } catch {} if (meshes.length) setTimeout(step, 0) }; step() }
     ludo = new Ludo({ scene, room, net, me, nameOf: (id) => (id === me.id ? me.name : nameOf(id)), toast, ui }); window.__ludo = ludo
     for (const [i, step] of (Q.get("ludo") || "").split(",").filter(Boolean).entries())       // review: ?ludo=start,sit0,begin
       setTimeout(() => step === "start" ? ludo.start() : step === "begin" ? ludo.begin() : step.startsWith("sit") ? ludo.sit(+step.slice(3)) : 0, 1500 + i * 2500)
@@ -147,106 +151,154 @@ async function load(code) {
   (e) => { $("#loading").textContent = "Couldn't load the room (" + e.message + ")" })
 }
 let room = null
-if (Q.get("at")) { const [x, z, yw, pt, y] = Q.get("at").split(",").map(Number); queueMicrotask(() => { eye.x = x; eye.z = z; yaw = yw; if (!isNaN(pt)) pitch = pt; if (!isNaN(y)) eye.y = y }) }
+if (Q.get("at")) { const [x, z, yw, pt, y] = Q.get("at").split(",").map(Number); queueMicrotask(() => { eye.x = x; eye.z = z; setView(yw, isNaN(pt) ? pitch : pt); if (!isNaN(y)) eye.y = y }) }
 
-// ---------------------------------------------------------------- walking: keys + mouse drag on a computer, stick + drag on a phone
-const eye = new THREE.Vector3(2.7, EYE, 0.35); let yaw = Math.PI * 0.85, pitch = -0.05
-const keys = new Set(); addEventListener("keydown", (e) => keys.add(e.key.toLowerCase())); addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()))
-let drag = null, moved = 0, stick = null
-renderer.domElement.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; moved = 0 })
-addEventListener("pointermove", (e) => {
-  if (!drag || e.pointerId !== drag.id) return
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; moved += Math.abs(dx) + Math.abs(dy)
-  yaw -= dx * 0.004; pitch = Math.max(-1.3, Math.min(1.3, pitch - dy * 0.004)); drag.x = e.clientX; drag.y = e.clientY
+// ---------------------------------------------------------------- moving (owner 29 Nov: smooth and effortless everywhere)
+// computer: WASD / arrows, drag to look, scroll / two-finger swipe glides, click any surface to glide there, double-click
+//   = back to the start, F fan, Space/E up, Q/C down, I flips the scroll direction
+// phone (landscape): left thumb anywhere on the left side = a joystick right where it lands; right thumb drags to look;
+//   tap any surface to glide there (fan off: land on it); ▲ ▼ rise / sink; the fan button lands / takes off
+const TOUCH = matchMedia("(pointer: coarse)").matches
+const eye = new THREE.Vector3(2.7, EYE, 0.35); let yaw = Math.PI * 0.85, pitch = -0.05, lookYaw = yaw, lookPitch = pitch
+function setView(y, p) { yaw = lookYaw = y; pitch = lookPitch = p }
+const vel = new THREE.Vector3(); let glide = null
+const typing = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "")
+const keys = new Set()
+addEventListener("keydown", (e) => { if (!typing()) { keys.add(e.key.toLowerCase()); glide = null; if (e.key === " ") e.preventDefault() } })
+addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()))
+addEventListener("blur", () => keys.clear())
+const canvas = renderer.domElement, pointers = new Map(); let drag = null
+canvas.addEventListener("pointerdown", (e) => {
+  canvas.setPointerCapture(e.pointerId)
+  const role = TOUCH && e.clientX < innerWidth * 0.42 && ![...pointers.values()].some((p) => p.role === "stick") ? "stick" : "look"
+  pointers.set(e.pointerId, { role, x: e.clientX, y: e.clientY, t0: performance.now(), moved: 0 })
+  if (role === "stick") showStick(e.clientX, e.clientY)
 })
-addEventListener("pointerup", (e) => { if (drag && e.pointerId === drag.id) { if (moved < 6) click(e); drag = null } })
-const stickEl = $("#stick"), knob = stickEl.querySelector("i")
-stickEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); stick = { id: e.pointerId, x: 0, y: 0 }; stickEl.setPointerCapture(e.pointerId) })
-stickEl.addEventListener("pointermove", (e) => {
-  if (!stick) return; const r = stickEl.getBoundingClientRect()
-  let x = (e.clientX - r.left - 55) / 45, y = (e.clientY - r.top - 55) / 45; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l }
-  stick.x = x; stick.y = y; knob.style.transform = `translate(${x * 35}px, ${y * 35}px)`
+canvas.addEventListener("pointermove", (e) => {
+  const p = pointers.get(e.pointerId); if (!p) return
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; p.moved += Math.abs(dx) + Math.abs(dy)
+  if (p.role === "stick") return moveStick(p)
+  if (p.moved < 4) return                                                  // a tap is not a look
+  const k = TOUCH ? 3.4 / Math.max(innerWidth, innerHeight) : 0.0042
+  lookYaw -= dx * k; lookPitch = Math.max(-1.35, Math.min(1.35, lookPitch - dy * k)); drag = p; glide = null
 })
-stickEl.addEventListener("pointerup", () => { stick = null; knob.style.transform = "" })
+function endPointer(e) {
+  const p = pointers.get(e.pointerId); if (!p) return; pointers.delete(e.pointerId)
+  if (p.role === "stick") hideStick()
+  if (p.moved < 10 && performance.now() - p.t0 < 400) click(e)
+  if (![...pointers.values()].some((q) => q.role === "look")) drag = null
+}
+canvas.addEventListener("pointerup", endPointer); canvas.addEventListener("pointercancel", endPointer)
+// the floating joystick: rests bottom-left, jumps to wherever the left thumb lands
+const stickEl = $("#stick"), knob = stickEl.querySelector("i"); let stick = null
+function showStick(x, y) { stick = { cx: x, cy: y, x: 0, y: 0 }; Object.assign(stickEl.style, { left: x - 55 + "px", top: y - 55 + "px", bottom: "auto", opacity: 1 }) }
+function moveStick(p) {
+  let x = (p.x - stick.cx) / 48, y = (p.y - stick.cy) / 48; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l }
+  const m = Math.hypot(x, y), dz = 0.12, sc = m < dz ? 0 : (m - dz) / (1 - dz) / m
+  stick.x = x * sc; stick.y = y * sc; knob.style.transform = `translate(${x * 35}px, ${y * 35}px)`; glide = null
+}
+function hideStick() { stick = null; knob.style.transform = ""; Object.assign(stickEl.style, { left: "26px", top: "auto", bottom: "26px", opacity: "" }) }
 
-// Flying and landing (owner 29 Nov 2026): with the fan (pinwheel) on you fly anywhere in the room (Space/E up,
-// Q/C down); switch the fan off (F) and you drop and land on whatever is below — carpet, bed, desk, sill — for a
-// close first-person look, gliding over that surface; you can't climb onto something taller without the fan.
+// Flying and landing (owner 29 Nov 2026): fan on = fly anywhere (Space/E up, Q/C down); fan off (F) = drop and land on
+// whatever is below — carpet, bed, desk, sill — gliding over that surface; no climbing onto taller things without the fan.
 let fan = true, vy = 0
-const HEAD = 0.011, CEIL = 2.32, down = new THREE.Raycaster(); down.far = 3
+const HEAD = 0.011, CEIL = 2.32, down = new THREE.Raycaster(); down.far = 3; down.firstHitOnly = true
+const DOWN = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3()
 function groundAt(x, z, fromY) {
   if (!room) return 0
-  down.set(new THREE.Vector3(x, fromY, z), new THREE.Vector3(0, -1, 0))
-  for (const h of down.intersectObject(room, true)) if (h.object.visible && visibleChain(h.object)) return h.point.y
+  down.set(from.set(x, fromY, z), DOWN)
+  for (const h of down.intersectObject(room, true)) if (visibleChain(h.object)) return h.point.y
   return 0
 }
 function visibleChain(o) { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true }
-function setFan(on) { fan = on; vy = 0; toast(on ? "Fan on — flying" : "Fan off — landing"); $("#fanBtn") && ($("#fanBtn").textContent = on ? "Fan off" : "Fan on") }
-addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "f" && !e.repeat && !$("#join")) setFan(!fan) })
+function setFan(on) { fan = on; vy = 0; toast(on ? "Fan on — flying" : "Fan off — landing"); $("#fanBtn") && ($("#fanBtn").textContent = on ? "Land" : "Fly") }
+addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "f" && !e.repeat && !$("#join") && !typing()) setFan(!fan) })
+let upHeld = false, downHeld = false, wheelF = 0, wheelS = 0
+// wheel forward = move forward. macOS "natural scrolling" flips the wheel and a page can't detect it, so Macs default to
+// the flipped sign; I swaps it and the choice is remembered on this device. Scroll glides (no jumps).
+let scrollSign = +(localStorage.ir_scroll || (/Mac/.test(navigator.platform) ? 1 : -1))
+addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "i" && !e.repeat && !$("#join") && !typing()) { scrollSign = -scrollSign; localStorage.ir_scroll = scrollSign; toast("Scroll direction flipped") } })
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault(); if (e.ctrlKey) return                               // pinch: no page zoom
+  const k = e.deltaMode === 1 ? 0.25 : 0.008; glide = null
+  wheelF += scrollSign * e.deltaY * k; wheelS += e.deltaX * k
+}, { passive: false })
+const START = { x: 2.7, y: EYE, z: 0.35, yaw: Math.PI * 0.85, pitch: -0.05 }
+canvas.addEventListener("dblclick", () => { glideTo(new THREE.Vector3(START.x, START.y, START.z)); setView(yaw, pitch); lookYaw = START.yaw; lookPitch = START.pitch; if (!fan) setFan(true) })
+function glideTo(to, land = false) {
+  to.x = Math.max(BOUNDS.x[0], Math.min(BOUNDS.x[1], to.x)); to.z = Math.max(BOUNDS.z[0], Math.min(BOUNDS.z[1], to.z))
+  to.y = Math.max(HEAD + 0.01, Math.min(CEIL - 0.1, to.y))
+  const d = eye.distanceTo(to); glide = { a: eye.clone(), b: to, t: 0, len: Math.min(1.6, 0.35 + d * 0.45), land }; vel.set(0, 0, 0); vy = 0
+}
+const hoverRay = new THREE.Raycaster(); hoverRay.firstHitOnly = true; let hoverT = 0
+canvas.addEventListener("pointermove", (e) => {
+  if (TOUCH || drag || !room || performance.now() - hoverT < 80) return; hoverT = performance.now()
+  hoverRay.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera)
+  const h = hoverRay.intersectObject(room, true)[0]; let clickable = false
+  if (ludo?.open && hoverRay.intersectObjects([ludo.die, ...ludo.pawns.flat()], false).length) clickable = true
+  for (let o = h?.object; o; o = o.parent) if (/^(Closet(Left|Right)|Switch(Plate|Rocker)|CoasterToggle)/.test(o.name) || (MEDIA && slotOf(o))) { clickable = true; break }
+  canvas.style.cursor = clickable ? "pointer" : "grab"
+})
+const fwd = new THREE.Vector3(), right = new THREE.Vector3(), tv = new THREE.Vector3()
 function walk(dt) {
+  // look: light smoothing so drags and swipes feel soft
+  const lk = Math.min(1, dt * (TOUCH ? 16 : 22)); yaw += (lookYaw - yaw) * lk; pitch += (lookPitch - pitch) * lk
   let f = 0, s = 0, u = 0
   if (keys.has("w") || keys.has("arrowup")) f += 1; if (keys.has("s") || keys.has("arrowdown")) f -= 1
   if (keys.has("a") || keys.has("arrowleft")) s -= 1; if (keys.has("d") || keys.has("arrowright")) s += 1
   if (keys.has(" ") || keys.has("e") || upHeld) u += 1; if (keys.has("q") || keys.has("c") || downHeld) u -= 1
   if (stick) { f -= stick.y; s += stick.x }
-  const speed = (fan ? 1.2 : 0.6) * dt * (keys.has("shift") ? 2 : 1)
-  const wf = wheelF * (fan ? 1 : 0.5), ws = wheelS * (fan ? 1 : 0.5); wheelF = wheelS = 0    // scroll steps, in metres
-  let nx = eye.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed + (-Math.sin(yaw) * wf + Math.cos(yaw) * ws)
-  let nz = eye.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed + (-Math.cos(yaw) * wf - Math.sin(yaw) * ws)
-  nx = Math.max(BOUNDS.x[0], Math.min(BOUNDS.x[1], nx)); nz = Math.max(BOUNDS.z[0], Math.min(BOUNDS.z[1], nz))
-  if (fan) {
-    eye.x = nx; eye.z = nz
-    eye.y = Math.max(HEAD + 0.03, Math.min(CEIL - 0.1, eye.y + u * 1.0 * dt))
-    const g = groundAt(eye.x, eye.z, eye.y + 0.02)                         // never sink into furniture while flying low
-    if (eye.y < g + HEAD) eye.y = g + HEAD
+  if (glide) {                                                             // tap / click to go: an eased glide
+    glide.t += dt; const q = Math.min(1, glide.t / glide.len), e = q * q * (3 - 2 * q)
+    eye.lerpVectors(glide.a, glide.b, e)
+    if (q >= 1) { if (glide.land && fan) setFan(false); glide = null }
   } else {
-    if (nx !== eye.x || nz !== eye.z) {                                    // glide over the surface, fall off edges,
-      const g = groundAt(nx, nz, eye.y + 0.05)                             // but don't climb onto taller things
-      if (g + HEAD <= eye.y + 0.04) { eye.x = nx; eye.z = nz }
+    const max = (fan ? 1.3 : 0.55) * (keys.has("shift") ? 2 : 1)
+    fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); right.set(Math.cos(yaw), 0, -Math.sin(yaw))
+    tv.copy(fwd).multiplyScalar(f * max).addScaledVector(right, s * max); tv.y = fan ? u * 1.0 : 0
+    const acc = Math.min(1, dt * (f || s || u ? 7 : 9)); vel.x += (tv.x - vel.x) * acc; vel.z += (tv.z - vel.z) * acc; vel.y += (tv.y - vel.y) * acc
+    const wf = wheelF * Math.min(1, dt * 10), ws = wheelS * Math.min(1, dt * 10); wheelF -= wf; wheelS -= ws
+    const sc = fan ? 1 : 0.5
+    let nx = eye.x + vel.x * dt + (fwd.x * wf + right.x * ws) * sc, nz = eye.z + vel.z * dt + (fwd.z * wf + right.z * ws) * sc
+    nx = Math.max(BOUNDS.x[0], Math.min(BOUNDS.x[1], nx)); nz = Math.max(BOUNDS.z[0], Math.min(BOUNDS.z[1], nz))
+    if (fan) {
+      eye.x = nx; eye.z = nz; eye.y = Math.max(HEAD + 0.03, Math.min(CEIL - 0.1, eye.y + vel.y * dt))
+      if (eye.y < 1.8) { const g = groundAt(eye.x, eye.z, eye.y + 0.02); if (eye.y < g + HEAD) eye.y = g + HEAD }   // never sink into furniture
+    } else {
+      if (nx !== eye.x || nz !== eye.z) { const g = groundAt(nx, nz, eye.y + 0.05); if (g + HEAD <= eye.y + 0.04) { eye.x = nx; eye.z = nz } else vel.set(0, 0, 0) }
+      const g = groundAt(eye.x, eye.z, eye.y + 0.05)
+      vy -= 4.0 * dt; eye.y += vy * dt                                     // a soft fall (paper is light)
+      if (eye.y <= g + HEAD) { eye.y = g + HEAD; vy = 0 }
     }
-    const g = groundAt(eye.x, eye.z, eye.y + 0.05)
-    vy -= 4.0 * dt; eye.y += vy * dt                                       // a soft fall (paper is light)
-    if (eye.y <= g + HEAD) { eye.y = g + HEAD; vy = 0 }
   }
   camera.position.copy(eye); camera.rotation.set(pitch, yaw, 0)
 }
-let upHeld = false, downHeld = false
-// same mouse as the Mac app: two-finger scroll / wheel moves you (up/down = forward/back, sideways = strafe),
-// double-click jumps back to the start view, and the pointer turns into a hand over anything you can click
-let wheelF = 0, wheelS = 0
-// wheel forward = move forward. macOS "natural scrolling" flips the wheel and a page can't detect it, so Macs default to
-// the flipped sign; I swaps it and the choice is remembered on this device.
-let scrollSign = +(localStorage.ir_scroll || (/Mac/.test(navigator.platform) ? 1 : -1))
-addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "i" && !e.repeat && !$("#join")) { scrollSign = -scrollSign; localStorage.ir_scroll = scrollSign; toast("Scroll direction flipped") } })
-renderer.domElement.addEventListener("wheel", (e) => {
-  e.preventDefault(); if (e.ctrlKey) return                               // pinch: no page zoom
-  const k = e.deltaMode === 1 ? 0.3 : 0.01                                // lines vs pixels
-  wheelF += scrollSign * e.deltaY * k; wheelS += e.deltaX * k
-}, { passive: false })
-const START = { x: 2.7, y: EYE, z: 0.35, yaw: Math.PI * 0.85, pitch: -0.05 }
-renderer.domElement.addEventListener("dblclick", () => { eye.set(START.x, START.y, START.z); yaw = START.yaw; pitch = START.pitch; vy = 0; if (!fan) setFan(true) })
-const hoverRay = new THREE.Raycaster(); let hoverT = 0
-renderer.domElement.addEventListener("pointermove", (e) => {
-  if (drag || !room || performance.now() - hoverT < 90) return; hoverT = performance.now()
-  hoverRay.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera)
-  const h = hoverRay.intersectObject(room, true)[0]; let clickable = false
-  if (ludo?.open && hoverRay.intersectObjects([ludo.die, ...ludo.pawns.flat()], false).length) clickable = true
-  for (let o = h?.object; o; o = o.parent) if (/^(Closet(Left|Right)|Switch(Plate|Rocker)|CoasterToggle)/.test(o.name) || (MEDIA && slotOf(o))) { clickable = true; break }
-  renderer.domElement.style.cursor = clickable ? "pointer" : "grab"
-})
-function phoneButtons() {                                                 // phones: fan, up, down
+function phoneButtons() {                                                 // phones: rise, land / fly, sink
   const wrap = document.createElement("div"); wrap.id = "flyBtns"
-  wrap.style.cssText = "position:fixed;right:22px;bottom:26px;display:none;flex-direction:column;gap:10px;z-index:5"
+  wrap.style.cssText = "position:fixed;right:20px;bottom:22px;display:none;flex-direction:column;gap:10px;z-index:5;touch-action:none"
   const mk = (id, label) => { const b = document.createElement("button"); b.id = id; b.textContent = label
-    b.style.cssText = "width:64px;height:48px;border-radius:14px;border:1px solid rgba(255,255,255,.2);background:rgba(20,22,28,.6);color:#fff;font:600 13px system-ui;backdrop-filter:blur(8px)"; wrap.appendChild(b); return b }
-  const up = mk("upBtn", "▲"), fanB = mk("fanBtn", "Fan off"), dn = mk("downBtn", "▼")
-  const hold = (b, set) => { b.onpointerdown = (e) => { e.stopPropagation(); set(true) }; b.onpointerup = b.onpointerleave = () => set(false) }
+    b.style.cssText = "width:58px;height:58px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(20,22,28,.45);color:#fff;font:600 14px system-ui;backdrop-filter:blur(8px);-webkit-user-select:none;user-select:none;touch-action:none"; wrap.appendChild(b); return b }
+  const up = mk("upBtn", "▲"), fanB = mk("fanBtn", "Land"), dn = mk("downBtn", "▼")
+  const hold = (b, set) => { b.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); set(true); glide = null }; b.onpointerup = b.onpointercancel = () => set(false) }
   hold(up, (v) => upHeld = v); hold(dn, (v) => downHeld = v)
-  fanB.onpointerdown = (e) => { e.stopPropagation(); setFan(!fan) }
+  fanB.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); setFan(!fan) }
   document.body.appendChild(wrap)
-  if (matchMedia("(pointer: coarse)").matches) wrap.style.display = "flex"
+  if (TOUCH) wrap.style.display = "flex"
 }
 phoneButtons()
+// phones play in landscape: on Android the room goes full screen and locks sideways; iPhones get a gentle "turn your
+// phone" card while held upright (iOS doesn't let pages lock rotation)
+function goLandscape() {
+  if (!TOUCH) return
+  const el = document.documentElement
+  ;(el.requestFullscreen?.() || Promise.reject()).then(() => screen.orientation?.lock?.("landscape")).catch(() => {})
+}
+const rotateCard = document.createElement("div"); rotateCard.id = "rotate"
+rotateCard.innerHTML = '<div style="font-size:46px;transform:rotate(90deg);margin-bottom:14px">📱</div>Turn your phone sideways<br><span style="opacity:.6;font-size:13px">the room plays in landscape</span>'
+rotateCard.style.cssText = "position:fixed;inset:0;z-index:20;display:none;place-items:center;align-content:center;text-align:center;background:#0d0f12;color:#f3f1ec;font:600 17px/1.5 system-ui"
+document.body.appendChild(rotateCard)
+function checkRotate() { rotateCard.style.display = TOUCH && innerHeight > innerWidth && !$("#join") ? "grid" : "none" }
+addEventListener("resize", checkRotate); addEventListener("orientationchange", () => setTimeout(checkRotate, 200))
 
 // ---------------------------------------------------------------- clicking things (shared with everyone)
 const ray = new THREE.Raycaster()
@@ -262,6 +314,11 @@ function click(e) {
     if (o.name.startsWith("ClosetLeft") || o.name.startsWith("ClosetRight")) { setCloset(!shared.closet, me.name); net?.send("act", { what: "closet", open: shared.closet }); return }
     if (o.name.startsWith("SwitchPlate") || o.name.startsWith("SwitchRocker")) { setLights(!shared.lights, me.name); net?.send("act", { what: "lights", on: shared.lights }); return }
   }
+  // nothing to press: glide there. A floor / desk / bed (facing up) = come down close to it (fan off: land on it);
+  // a wall = stop a little in front of it.
+  const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0)
+  if (n.y > 0.6) glideTo(hit.point.clone().add(new THREE.Vector3(0, fan ? 0.28 : HEAD, 0)).addScaledVector(fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)), fan ? -0.25 : 0), false)
+  else glideTo(hit.point.clone().addScaledVector(n, 0.35))
 }
 function setCloset(open, who) { shared.closet = open; if (who) toast(`${who} ${open ? "opened" : "closed"} the closet`) }
 function setLights(on, who) { shared.lights = on; if (who) toast(`${who} switched the lights ${on ? "on" : "off"}`) }
@@ -335,7 +392,7 @@ function start(self, code) {
   setInterval(() => net.send("pose", { p: eye.toArray(), yaw, pitch, riding, fan }), 100)
   setInterval(() => { for (const [id, o] of others) if (performance.now() - o.seen > 30000) drop(id) }, 2000)
   setTimeout(() => started = true, 1500)
-  status = () => `${code} · ${others.size + 1} here${net.mode === "local" ? " (this computer only)" : ""} · ${fan ? "flying" : "landed"} — WASD move · Space/Q up/down · F fan`
+  status = () => `${code} · ${others.size + 1} here${net.mode === "local" ? " (this computer only)" : ""} · ${fan ? "flying" : "landed"} — ${TOUCH ? "left thumb moves · right thumb looks · tap anywhere to go there" : "WASD or scroll to move · drag to look · click anywhere to go there · Space/Q up/down · F fan"}`
 }
 let started = false, status = () => "", riding = false   // riding: true while on the coaster (coaster comes in a later step)
 const names = new Map(); function nameOf(id) { return names.get(id) || "Someone" }

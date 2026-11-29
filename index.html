@@ -20,16 +20,19 @@
   #join .go { margin-top: 20px; width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #f3f1ec; color: #111; font: 600 15px/1 inherit; cursor: pointer; }
   #status { position: fixed; left: 14px; top: 12px; font-size: 12px; opacity: 0.8; z-index: 5; text-shadow: 0 1px 4px #000; pointer-events: none; }
   #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 8px 14px; border-radius: 20px; background: rgba(0,0,0,0.55); backdrop-filter: blur(8px); font-size: 13px; opacity: 0; transition: opacity 0.3s; z-index: 5; pointer-events: none; }
-  #stick { position: fixed; left: 26px; bottom: 26px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); display: none; z-index: 5; }
+  #stick { pointer-events: none; position: fixed; left: 26px; bottom: 26px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); display: none; z-index: 5; }
   #stick i { position: absolute; left: 35px; top: 35px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.35); }
-  @media (pointer: coarse) { #stick { display: block; } }
+  @media (pointer: coarse) { #stick { display: block; opacity: 0.55; transition: opacity .2s; } }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+  #join input, #join select { -webkit-user-select: text; user-select: text; }
   #loading { position: fixed; inset: auto 0 40% 0; text-align: center; opacity: 0.7; z-index: 4; }
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"
 } }
 </script>
 </head>
