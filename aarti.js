@@ -88,7 +88,7 @@ export class Aarti {
   // ---------------- music: YouTube's own player, small, in the corner
   // the owner's own aarati recording (aarti.m4a, from "aarati music.mp3", 7 min 14 s) — music only, no video
   toggleMusic() {
-    if (!this.audio) { this.audio = new Audio(this.ui.asset("aarti.m4a?v=20261129225936")); this.audio.preload = "auto"; this.audio.volume = 0.85
+    if (!this.audio) { this.audio = new Audio(this.ui.asset("aarti.m4a?v=20261129235305")); this.audio.preload = "auto"; this.audio.volume = 0.85
       this.audio.onended = () => { this.playing = false; this.ui.aartiMusic(false) } }
     if (this.playing) { this.audio.pause(); this.playing = false; this.ui.aartiMusic(false); return }
     clearInterval(this.fade); this.audio.volume = 0.85

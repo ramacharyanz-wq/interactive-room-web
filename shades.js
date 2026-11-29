@@ -15,6 +15,16 @@ export class Shades {
       if (!fabric || !bar) continue
       const fb = new THREE.Box3().setFromObject(fabric), top = fb.max.y, drop0 = fb.min.y
       let lowest = 0.06; const glass = room.getObjectByName(glassName); if (glass) lowest = Math.max(0.06, new THREE.Box3().setFromObject(glass).min.y - 0.01)
+      // owner: rolled fully down it cut through the MacBook — a real blind comes to rest on whatever stands under it.
+      // Probe straight down along the fabric's width: the blind stops just above the highest thing it would hit.
+      { const r = new THREE.Raycaster(), wideX = fb.max.x - fb.min.x > fb.max.z - fb.min.z, n = 28
+        for (let i = 0; i <= n; i++) { const u = i / n
+          const o = wideX ? new THREE.Vector3(fb.min.x + (fb.max.x - fb.min.x) * u, drop0 - 0.02, (fb.min.z + fb.max.z) / 2) : new THREE.Vector3((fb.min.x + fb.max.x) / 2, drop0 - 0.02, fb.min.z + (fb.max.z - fb.min.z) * u)
+          for (const dd of [-0.012, 0.012]) { const oo = o.clone(); if (wideX) oo.z += dd; else oo.x += dd
+            r.set(oo, new THREE.Vector3(0, -1, 0)); r.far = 2.5
+            const h = r.intersectObject(room, true).find((x) => !/Shade|Pane|Glass|Outside/i.test(pathOf(x.object)) && x.object.visible)
+            if (h) lowest = Math.max(lowest, h.point.y + 0.012) } } }
+      lowest = Math.min(lowest, drop0)
       const sh = { name, fabric, bar, top, drop0, lowest, w0f: fabric.matrixWorld.clone(), w0b: bar.matrixWorld.clone(), level: 0, target: 0, shown: -1 }
       sh.level = sh.target = (top - drop0) / (top - lowest)                    // where it hangs now (half way)
       if (chain) {                                                            // a fat invisible handle along the chain: easy to grab
@@ -58,6 +68,7 @@ export class Shades {
     }
   }
 }
+function pathOf(o) { let p = ""; for (let x = o; x; x = x.parent) p = "/" + x.name + p; return p }
 function setWorld(o, world) {
   o.parent.updateWorldMatrix(true, false)
   const local = o.parent.matrixWorld.clone().invert().multiply(world)

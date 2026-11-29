@@ -4,7 +4,7 @@
 // referee — their device rolls every die and applies every move, then tells everyone, so all screens agree. Each player
 // takes a colour and clicks the die on their own device on their turn; colours nobody takes are played by the computer.
 import * as THREE from "three"
-import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261129225936"
+import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261129235305"
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 
 // ---------------------------------------------------------------- rules (port of LudoGame.swift)
@@ -161,7 +161,7 @@ export class Ludo {
     this.send("want")                                                 // my room just finished loading: is a game already on?
   }
   build() {
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(BOARD - 2 * FRAME, BOARD - 2 * FRAME), new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.85 }))
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(BOARD - 2 * FRAME, BOARD - 2 * FRAME), new THREE.MeshStandardMaterial({ map: boardTexture(), color: 0xbdbdbd, roughness: 0.9 }))   // toned to the room's lighting (owner: board looked washed out)
     top.rotation.x = -Math.PI / 2; top.position.y = THICK + 0.0004
     const wood = new THREE.MeshStandardMaterial({ map: woodTexture("#D9B27A", "rgba(120,70,30,A)", 3), roughness: 0.8 })
     const slab = new THREE.Mesh(new THREE.BoxGeometry(BOARD, THICK, BOARD), wood); slab.position.y = THICK / 2
@@ -172,7 +172,7 @@ export class Ludo {
     this.board = new THREE.Group(); this.board.add(slab, top, rim); this.root.add(this.board)
     const pg = pawnGeometry()
     this.pawns = [0, 1, 2, 3].map((s) => [0, 1, 2, 3].map((k) => {
-      const m = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ color: STAIN[s], roughness: 0.72, map: woodTexture("#ffffff", "rgba(0,0,0,A)", 20 + s * 4 + k, 128) }))
+      const m = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ color: new THREE.Color(STAIN[s]).multiplyScalar(0.82), roughness: 0.72, map: woodTexture("#ffffff", "rgba(0,0,0,A)", 20 + s * 4 + k, 128) }))
       m.userData = { seat: s, pawn: k }; m.position.copy(local(yard(s)[k])); this.root.add(m)
       const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.03, 12), new THREE.MeshBasicMaterial({ visible: false }))   // easy to tap on a phone
       hit.position.y = 0.014; hit.userData = { seat: s, pawn: k }; m.add(hit); return m

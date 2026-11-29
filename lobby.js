@@ -3,8 +3,8 @@
 // Right / below: your name, then Create a room (a code is made for you; you invite friends with a link) or Join with a
 // code. An invite link (?room=CODE) skips straight to "You're invited". Also used in-room to change character.
 import * as THREE from "three"
-import { makeCharacter, CAST } from "./crew.js?v=20261129225936"
-import { COLOURS } from "./orb.js?v=20261129225936"
+import { makeCharacter, CAST } from "./crew.js?v=20261129235305"
+import { COLOURS } from "./orb.js?v=20261129235305"
 
 const ANIMALS = ["TIGER", "YAK", "RHINO", "EAGLE", "FOX", "WOLF", "LEOPARD", "RAVEN", "COBRA", "PANDA"]
 export const newCode = () => ANIMALS[Math.floor(Math.random() * ANIMALS.length)] + "-" + String(Math.floor(1000 + Math.random() * 9000))

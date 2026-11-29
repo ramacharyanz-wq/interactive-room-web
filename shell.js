@@ -1,8 +1,8 @@
 // The in-room interface (29 Nov 2026 pro pass): a clean top bar — room chip (tap: people) + Invite · Play · Photos ·
 // Menu — and one sheet component for every panel: a centred card on a computer, a bottom sheet on a phone held upright,
 // a side panel on a phone held sideways. Everything is ≥ 44 px to touch, closes with ✕, Esc or a tap outside.
-import { characterPicker } from "./lobby.js?v=20261129225936"
-import { CAST } from "./crew.js?v=20261129225936"
+import { characterPicker } from "./lobby.js?v=20261129235305"
+import { CAST } from "./crew.js?v=20261129235305"
 
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild }
 const ICON = {
@@ -21,6 +21,7 @@ export class Shell {
       <button class="chip" id="roomChip" aria-label="People in the room">${ICON.people}<span class="rc"></span><span class="count"></span></button>
       <div class="spacer"></div>
       <button class="ib ludo" data-s="ludo" aria-label="Ludo options" hidden>🎲<span>Ludo</span></button>
+      <button class="ib cards" data-s="cards" aria-label="Card game options" hidden>🃏<span>Cards</span></button>
       <button class="ib" data-s="invite" aria-label="Invite friends">${ICON.invite}<span>Invite</span></button>
       <button class="ib" data-s="play" aria-label="Play a game">${ICON.play}<span>Play</span></button>
       <button class="ib" data-s="photos" aria-label="Photos and wallpapers">${ICON.photos}<span>Photos</span></button>
@@ -34,7 +35,7 @@ export class Shell {
     else if (!localStorage.ir_coached && !api.noHelp) setTimeout(() => this.open("help", { first: true }), 1500)
   }
   hide(on) { this.top.style.visibility = on ? "hidden" : "" }
-  refreshChip() { const lb = this.top.querySelector(".ludo"); lb.hidden = !this.api.ludoState().open; const n = this.api.players().length; this.top.querySelector(".rc").textContent = this.api.code; this.top.querySelector(".count").textContent = n === 1 ? "just you" : `${n} here` }
+  refreshChip() { const lb = this.top.querySelector(".ludo"); lb.hidden = !this.api.ludoState().open; const cs = this.api.cardsState(); const cb = this.top.querySelector(".cards"); cb.hidden = !cs.open; if (cs.open) cb.querySelector("span").textContent = cs.title; const n = this.api.players().length; this.top.querySelector(".rc").textContent = this.api.code; this.top.querySelector(".count").textContent = n === 1 ? "just you" : `${n} here` }
 
   // ---------------------------------------------------------------- sheets
   open(kind, opt = {}) {
@@ -76,6 +77,20 @@ export class Shell {
       if (a === "quit") this.api.ludoQuit(); if (a === "go") this.api.play("ludo"); this.close()
     })
   }
+  s_cards(b) {
+    const C = this.api.cardsState(); if (!C.open) return this.close()
+    b.innerHTML = `<h2>${C.title}</h2><p class="sub">${C.started ? "A game is in progress on the bed." : "Players are choosing places."}</p>
+      <div class="menu">
+        ${C.seated || !C.started ? `<button class="mi" data-a="seat"><span><b>${C.seated ? "Back to my seat" : "Choose a place"}</b><span>${C.seated ? "glide back to your place at the mat" : "sit at the mat"}</span></span><span class="chev">›</span></button>` : ""}
+        <button class="mi" data-a="rules"><span><b>How to play</b></span><span class="chev">›</span></button>
+        ${C.seated && C.started ? `<button class="mi" data-a="quit"><span><b>Leave my seat</b><span>the computer plays your place</span></span></button>` : ""}
+        ${C.canEnd ? `<button class="mi danger" data-a="end"><span><b>End the game for everyone</b><span>${C.host ? "the cards and the mat pack away" : "asks the player who started it"}</span></span></button>` : ""}
+      </div><button class="btn wide" id="keep">Keep playing</button>`
+    b.querySelector("#keep").onclick = () => this.close()
+    b.querySelectorAll("[data-a]").forEach((x) => x.onclick = () => { const a = x.dataset.a; this.close()
+      if (a === "seat") this.api.cardsSeat(); if (a === "rules") this.api.cardsRules(); if (a === "quit") this.api.cardsQuit()
+      if (a === "end" && (C.host || confirm("End the card game for everyone?"))) this.api.cardsEnd() })
+  }
   s_people(b) {
     const draw = () => {
       const ps = this.api.players()
@@ -92,11 +107,13 @@ export class Shell {
     const g = this.api.games()
     const card = (id, emoji, title, sub, state) => `<button class="game" data-g="${id}" ${state ? "" : ""}><span class="ge">${emoji}</span><span class="gt"><b>${title}</b><span>${sub}</span></span><span class="gs">${state || ""}</span></button>`
     b.innerHTML = `<h2>Play</h2><div class="games">
+      ${card("callbreak", "♠", "Call Break", "4 players on the bed · spades are trumps", g.callbreak)}
+      ${card("jhatpat", "🃏", "Jhatpat", "Match colour or number · shout झटपट!", g.jhatpat)}
       ${card("ludo", "🎲", "Ludo", "Up to 4 players · computer fills empty seats", g.ludo)}
       ${card("coaster", "🎢", "Roller coaster", "Ride the room · catch the रु coins", g.coaster)}
       ${card("aarti", "🪔", "Do aarati", "Light the diya · play the aarati", g.aarti)}</div>
       <p class="hint">Tip: the brass PLAY lever on the desk opens games too.</p>`
-    b.querySelectorAll(".game").forEach((x) => x.onclick = () => { if (x.dataset.g === "ludo" && this.api.ludoState().open) return this.open("ludo"); this.close(); this.api.play(x.dataset.g) })
+    b.querySelectorAll(".game").forEach((x) => x.onclick = () => { if (x.dataset.g === "ludo" && this.api.ludoState().open) return this.open("ludo"); const cs = this.api.cardsState(); if ((x.dataset.g === "callbreak" || x.dataset.g === "jhatpat") && cs.open && cs.game === x.dataset.g) return this.open("cards"); this.close(); this.api.play(x.dataset.g) })
   }
   s_photos(b) {
     const slots = this.api.mediaSlots()

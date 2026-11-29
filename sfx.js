@@ -1,4 +1,4 @@
-// Recorded sound effects: Kenney "Impact Sounds" (CC0, kenney.nl — free for commercial use, see sfx/License-Kenney-CC0.txt).
+// Recorded sound effects: Kenney "Impact Sounds" + "Casino Audio" (CC0, kenney.nl — free for commercial use, see sfx/License-Kenney-CC0.txt).
 // play("metalLight") picks a random take of that family and varies its pitch a little, so repeats never sound copied.
 const FAM = {
   metalLight: [0, 1, 2, 3, 4].map((i) => `impactMetal_light_00${i}`),
@@ -7,6 +7,14 @@ const FAM = {
   plate: [0, 1, 2].map((i) => `impactPlate_light_00${i}`),
   woodHeavy: ["impactWood_heavy_000"],
   plank: ["impactPlank_medium_000", "impactPlank_medium_001"],
+  // Kenney "Casino Audio" (CC0) — cards
+  cardPlace: [1, 2, 3, 4].map((i) => `card-place-${i}`),
+  cardSlide: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `card-slide-${i}`),
+  cardShove: [1, 2, 3, 4].map((i) => `card-shove-${i}`),
+  cardFan: ["card-fan-1", "card-fan-2"],
+  cardShuffle: ["card-shuffle"],
+  packOpen: ["cards-pack-open-1", "cards-pack-open-2"],
+  packTake: ["cards-pack-take-out-1", "cards-pack-take-out-2"],
 }
 let ctx = null, base = "sfx/"; const buf = {}, loading = {}
 export function sfxBase(b) { base = b }
