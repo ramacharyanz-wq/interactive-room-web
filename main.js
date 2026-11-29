@@ -4,28 +4,29 @@ import * as THREE from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js"
-import { Net, makeId } from "./net.js?v=20261129235305"
+import { Net, makeId } from "./net.js?v=20261130001616"
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh"
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast   // fast hit tests
-import { Orb, COLOURS } from "./orb.js?v=20261129235305"
-import { KINDS } from "./crew.js?v=20261129235305"
-import { lobby, cleanCode, canonCode } from "./lobby.js?v=20261129235305"
-import { Shell } from "./shell.js?v=20261129235305"
-import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261129235305"
-import { Coaster } from "./coaster.js?v=20261129235305"
-import { Aarti } from "./aarti.js?v=20261129235305"
-import { Ghost } from "./ghost.js?v=20261129235305"
-import { Shades } from "./shades.js?v=20261129235305"
-import { Chair } from "./chair.js?v=20261129235305"
-import { CardTable, GAMES as CARD_GAMES } from "./cards.js?v=20261129235305"
-import { cardsUI } from "./cardsui.js?v=20261129235305"
+import { Orb, COLOURS } from "./orb.js?v=20261130001616"
+import { KINDS } from "./crew.js?v=20261130001616"
+import { lobby, cleanCode, canonCode } from "./lobby.js?v=20261130001616"
+import { Shell } from "./shell.js?v=20261130001616"
+import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261130001616"
+import { Coaster } from "./coaster.js?v=20261130001616"
+import { Aarti } from "./aarti.js?v=20261130001616"
+import { Ghost } from "./ghost.js?v=20261130001616"
+import { Shades } from "./shades.js?v=20261130001616"
+import { Chair } from "./chair.js?v=20261130001616"
+import { CardTable, GAMES as CARD_GAMES } from "./cards.js?v=20261130001616"
+import { cardsUI } from "./cardsui.js?v=20261130001616"
+import { PostFX, PRESETS, defaultPreset } from "./postfx.js?v=20261130001616"
 
 const Q = new URLSearchParams(location.search)
 const CFG = window.ROOM_CONFIG || {}                       // config.js (optional): { roomUrl, supabaseUrl, supabaseKey }
 const PHONE = matchMedia("(pointer: coarse)").matches
 // public room (no personal photos); phones get the light copy (images ≤ 1024 px) — the full one needs ~590 MB of
 // graphics memory and phone browsers give up (black screen)
-const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261129235305" : "room.glb?v=20261129235305")
+const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261130001616" : "room.glb?v=20261130001616")
 const EYE = 1.55, BOUNDS = { x: [0.2, 2.9], z: [0.2, 3.16] }   // the real room: 3.10 x 3.36 m (same limits as the Mac app)
 const $ = (s) => document.querySelector(s)
 
@@ -59,7 +60,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
 // three soft daylight fills, in the Mac's proportions (5200 : 650 : 1100 : 600). Baked walls / ceiling / carpet are
 // shown exactly as rendered in Blender and are not lit again.
 const pmrem = new THREE.PMREMGenerator(renderer)
-new RGBELoader().load("sky_1k.hdr?v=20261129235305", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
+new RGBELoader().load("sky_1k.hdr?v=20261130001616", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
 scene.environmentIntensity = 1.1
 const LUX = 1.6 / 5200
 const sunLights = []
@@ -68,8 +69,13 @@ dl(5200, 0xffefd9, [7.0, 4.2, 0.6], [1.4, 0, 1.6])          // sun, in through t
 dl(650, 0xf7faff, [4, 2.5, 5], [1.5, 1, 0])                  // fill
 dl(1100, 0xffffff, [2.2, 5, 3], [1.6, 0, 1])                 // daylight bouncing round the room
 dl(600, 0xffffff, [1, 2, 3], [6.5, 1.2, 3.5])                // bounce off the sunlit floor
-const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.004, 60); camera.rotation.order = "YXZ"
-addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight) })
+const camera = new THREE.PerspectiveCamera(+(localStorage.ir_fov || 60), innerWidth / innerHeight, 0.004, 60); camera.rotation.order = "YXZ"
+addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); fx?.resize() })
+let fx = null
+const ACCENTS = { saffron: ["#F9A23A", "#E8532A"], ocean: ["#4FB3FF", "#2F5FA8"], jade: ["#46D19A", "#1F8A5C"], violet: ["#B98CFF", "#7A4CD6"], rose: ["#FF8FB8", "#D2457E"] }
+function applyAccent() { const a = ACCENTS[localStorage.ir_accent] || ACCENTS.saffron; const r = document.documentElement.style
+  r.setProperty("--acc", a[0]); r.setProperty("--g1", a[0]); r.setProperty("--g2", a[1]) }
+applyAccent()
 
 const shared = { closet: false, lights: true }        // lights ON = the room as it normally looks
 let closetParts = [], ceilingLamps = []
@@ -257,6 +263,8 @@ async function load(code) {
   const draco = new DRACOLoader().setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.7/")
   new GLTFLoader().setDRACOLoader(draco).load(url, (g) => {
     scene.add(g.scene); prepareRoom(g.scene); room = g.scene; $("#loading").textContent = ""
+    fixCoplanar(g.scene)
+    fx = new PostFX(renderer, scene, camera); fx.set(Q.get("gfx") || defaultPreset(PHONE)); window.__fx = fx
     { const meshes = []; g.scene.traverse((m) => m.isMesh && meshes.push(m))                // speed up hit tests, a few at a time
       const step = () => { for (const m of meshes.splice(0, 60)) try { m.geometry.computeBoundsTree() } catch {} if (meshes.length) setTimeout(step, 0) }; step() }
     setupScreens(g.scene); scene.add(wallClock); shades = new Shades({ room: g.scene, scene, net }); if (pendingShades) shades.load(pendingShades); window.__shades = shades; chair = new Chair({ room: g.scene, net }); window.__chair = chair
@@ -281,6 +289,25 @@ async function load(code) {
     loadMedia()
   }, (p) => { if (p.total) $("#loading").textContent = `Loading the room… ${Math.round(100 * p.loaded / p.total)}%` },
   (e) => { $("#loading").textContent = "Couldn't load the room (" + e.message + ")" })
+}
+// flicker-proofing (owner: "keyboard flicker — find the same everywhere"): any thin part that lies within a millimetre of a
+// bigger surface (door / closet panels, switch rocker, iPhone glass + logo, stitching, cable clips, socket, lens rims,
+// decals…) is drawn on top of it, so the two never fight. Runs once per room load; ~1 ms per 100 meshes.
+function fixCoplanar(root) {
+  root.updateMatrixWorld(true); const ms = [], done = new Set()
+  root.traverse((m) => { if (m.isMesh && m.visible) { const b = new THREE.Box3().setFromObject(m); if (!b.isEmpty()) ms.push({ m, b, s: b.getSize(new THREE.Vector3()) }) } })
+  for (const a of ms) {
+    const lm = (() => { for (let p = a.m; p; p = p.parent) if (p.name.startsWith("LM_")) return true; return false })(); if (lm) continue
+    for (const k of ["x", "y", "z"]) { if (a.s[k] >= 0.004 || done.has(a.m)) continue
+      for (const b of ms) { if (b === a || b.s[k] <= a.s[k]) continue
+        const o = ["x", "y", "z"].filter((q) => q !== k)
+        if (!o.every((q) => a.b.min[q] < b.b.max[q] - 0.001 && a.b.max[q] > b.b.min[q] + 0.001)) continue
+        const near = Math.min(Math.abs(a.b.min[k] - b.b.max[k]), Math.abs(a.b.max[k] - b.b.min[k]), Math.abs(a.b.min[k] - b.b.min[k]), Math.abs(a.b.max[k] - b.b.max[k]))
+        if (near < 0.0012) { done.add(a.m); break } } } }
+  for (const m of done) { const arr = Array.isArray(m.material) ? m.material : [m.material]
+    const out = arr.map((x) => { if (!x || x.transparent) return x; const c = x.clone(); c.polygonOffset = true; c.polygonOffsetFactor = -1.5; c.polygonOffsetUnits = -4; return c })
+    m.material = Array.isArray(m.material) ? out : out[0] }
+  return done.size
 }
 let room = null
 if (Q.get("at")) { const [x, z, yw, pt, y] = Q.get("at").split(",").map(Number); queueMicrotask(() => { eye.x = x; eye.z = z; setView(yw, isNaN(pt) ? pitch : pt); if (!isNaN(y)) eye.y = y }) }
@@ -858,6 +885,10 @@ function shellApi(created) {
       try { await fetch(MEDIA, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: roomCode, action: "delete", slot }) }) } catch {}
       resetMediaLocal(slot); net?.send("act", { what: "media", slot, reset: true }); toast("Back to the original")
     },
+    graphics: () => ({ preset: fx?.preset || defaultPreset(PHONE), list: Object.entries(PRESETS).map(([k, v]) => ({ k, label: v.label })) }),
+    setGraphics(k) { localStorage.ir_gfx = k; fx?.set(k); toast(`Graphics: ${PRESETS[k].label}`) },
+    fov: () => +(localStorage.ir_fov || 60), setFov(v) { localStorage.ir_fov = v; camera.fov = v; camera.updateProjectionMatrix() },
+    accent: () => localStorage.ir_accent || "saffron", setAccent(a) { localStorage.ir_accent = a; applyAccent() },
     settings: () => ({ sound: soundOn, hq: localStorage.ir_hq !== "0", scrollRev: scrollSign === 1, armed: !!ghost?.armed }),
     toggle(id) {
       if (id === "sound") { soundOn = !soundOn; localStorage.ir_sound = soundOn ? "1" : "0"; audioCtxs.forEach((c) => soundOn ? c.resume() : c.suspend()); return soundOn }
@@ -925,6 +956,7 @@ function beam(from, to) {
 const clock = new THREE.Clock()
 let frAcc = 0, frN = 0, frGood = 0, frBad = 0, prNow = renderer.getPixelRatio()
 function adaptResolution(dt) {
+  if (fx && (fx.preset === "high" || fx.preset === "ultra")) return             // the chosen preset decides; no auto drop
   frAcc += dt; frN++; if (frAcc < 0.75) return
   const ms = (frAcc / frN) * 1000; frAcc = 0; frN = 0; prNow = renderer.getPixelRatio()
   if (document.hidden) return
@@ -941,5 +973,5 @@ renderer.setAnimationLoop(() => {
   for (const o of others.values()) o.orb.update(dt)
   for (let i = beams.length - 1; i >= 0; i--) { const b = beams[i]; b.t += dt; b.l.material.opacity = 0.9 * (1 - b.t / 0.4); if (b.t > 0.4) { b.l.removeFromParent(); beams.splice(i, 1) } }
   $("#status").textContent = status()
-  renderer.render(scene, camera)
+  if (fx) fx.render(); else renderer.render(scene, camera)
 })

@@ -4,7 +4,7 @@
 // referee — their device rolls every die and applies every move, then tells everyone, so all screens agree. Each player
 // takes a colour and clicks the die on their own device on their turn; colours nobody takes are played by the computer.
 import * as THREE from "three"
-import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261129235305"
+import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261130001616"
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 
 // ---------------------------------------------------------------- rules (port of LudoGame.swift)

@@ -6,7 +6,7 @@
 // ones; caught coins arc into the bucket. Score on the handwritten wall board, best + name kept.
 // Shared: the build, and the ride itself (one rider at a time; everyone sees the bucket go round with them in it).
 import * as THREE from "three"
-import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261129235305"
+import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261130001616"
 
 const Q_DEBUG = new URLSearchParams(location.search).has("debug")
 const ZONES = { station: 1, brake: 2, trim: 3, chain: 4 }
@@ -128,7 +128,7 @@ export class Coaster {
     this.load()
   }
   async load() {
-    const [j, set] = await Promise.all([fetch(this.ui.asset("coaster.json?v=20261129235305")).then((r) => r.json()), fetch(this.ui.asset("coin_set.json?v=20261129235305")).then((r) => r.json())])
+    const [j, set] = await Promise.all([fetch(this.ui.asset("coaster.json?v=20261130001616")).then((r) => r.json()), fetch(this.ui.asset("coin_set.json?v=20261130001616")).then((r) => r.json())])
     const P = { p: j.p.map(V), t: smoothLoop(j.t.map(V), 4).map((v) => v.normalize()), ds: j.ds, length: j.length, g: j.g, eye: j.eye, stopS: j.stop_s ?? 0.16, zone: j.zone.map((z) => ZONES[z] || 0) }
     P.u = smoothLoop(j.u.map(V), 8).map((u, i) => u.addScaledVector(P.t[i], -u.dot(P.t[i])).normalize())
     this.path = P

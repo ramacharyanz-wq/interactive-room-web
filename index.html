@@ -52,7 +52,7 @@
   .invite { margin-top: 16px; padding: 14px; border-radius: 14px; background: rgba(249,140,30,.12); border: 1px solid rgba(249,140,30,.35); display: grid; }
   .invite span { font-size: 12px; color: var(--mut); } .invite b { font: 400 30px/1.1 "Bebas Neue", sans-serif; letter-spacing: .08em; }
   .err { min-height: 18px; margin-top: 8px; color: #ff8a7a; font-size: 13px; }
-  .go { width: 100%; margin-top: 6px; padding: 15px; border: 0; border-radius: 14px; background: linear-gradient(135deg, #F9A23A, #E8532A); color: #fff; font: 700 16px system-ui; cursor: pointer; box-shadow: 0 10px 28px rgba(232,83,42,.35); }
+  .go { width: 100%; margin-top: 6px; padding: 15px; border: 0; border-radius: 14px; background: linear-gradient(135deg, var(--g1, #F9A23A), var(--g2, #E8532A)); color: #fff; font: 700 16px system-ui; cursor: pointer; box-shadow: 0 10px 28px rgba(232,83,42,.35); }
   .go:active { transform: scale(.98); }
   #fsTip { display: none; margin-top: 12px; font-size: 12px; color: var(--mut); text-align: center; }
   @media (max-width: 760px) and (min-aspect-ratio: 1/1), (max-height: 520px) {           /* phone sideways */
@@ -86,7 +86,7 @@
   .sheet .x { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); cursor: pointer; font-size: 15px; }
   .sheet h2 { margin: 2px 48px 6px 0; font-size: 21px; } .sheet .sub { margin: 0 0 14px; color: var(--mut); font-size: 13px; } .sheet .hint { color: var(--mut); font-size: 12px; margin: 12px 0 0; }
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.07); color: var(--ink); font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: none; }
-  .btn.primary { border: 0; background: linear-gradient(135deg, #F9A23A, #E8532A); color: #fff; } .btn.sm { min-height: 36px; padding: 0 12px; font-size: 13px; }
+  .btn.primary { border: 0; background: linear-gradient(135deg, var(--g1, #F9A23A), var(--g2, #E8532A)); color: #fff; } .btn.sm { min-height: 36px; padding: 0 12px; font-size: 13px; }
   .btn.wide { width: 100%; margin-top: 14px; } .btn.ghost { background: transparent; } .btn:disabled { opacity: .5; }
   .row { display: flex; gap: 8px; margin-top: 10px; } .row .btn { flex: 1; }
   .bigcode { font: 400 46px/1 "Bebas Neue", sans-serif; letter-spacing: .1em; text-align: center; padding: 14px; border-radius: 16px; background: rgba(0,0,0,.25); border: 1px dashed rgba(255,255,255,.2); }
@@ -104,6 +104,12 @@
   .menu { display: grid; gap: 4px; } .mi { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 14px; border-radius: 14px; border: 0; background: rgba(255,255,255,.04); cursor: pointer; text-align: left; }
   .mi:hover { background: rgba(255,255,255,.08); } .mi > span { display: grid; } .mi > span span { font-size: 12px; color: var(--mut); } .mi .chev { font-size: 22px; color: var(--mut); }
   .mi.danger b { color: #ff8a7a; }
+  .mi.static { cursor: default; background: transparent; min-height: 40px; padding-bottom: 0; } .mi.static:hover { background: transparent; }
+  .seg.four { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 0 6px; } .seg.four button { padding: 9px 4px; font-size: 13px; }
+  .accs { display: flex; gap: 8px; } .acc { width: 28px; height: 28px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+  .acc[data-acc=saffron] { background: linear-gradient(135deg,#F9A23A,#E8532A) } .acc[data-acc=ocean] { background: linear-gradient(135deg,#4FB3FF,#2F5FA8) }
+  .acc[data-acc=jade] { background: linear-gradient(135deg,#46D19A,#1F8A5C) } .acc[data-acc=violet] { background: linear-gradient(135deg,#B98CFF,#7A4CD6) }
+  .acc[data-acc=rose] { background: linear-gradient(135deg,#FF8FB8,#D2457E) } .acc.on { border-color: #fff; }
   .sw { width: 46px; height: 28px; border-radius: 14px; background: rgba(255,255,255,.16); position: relative; flex: none; transition: background .2s; }
   .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; } .sw.on { background: #34C759; } .sw.on::after { transform: translateX(18px); }
   .help { display: grid; gap: 8px; } .help > div { display: grid; grid-template-columns: 40px 110px 1fr; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.04); font-size: 13px; }
@@ -135,7 +141,7 @@
   #cardCtl { position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(var(--handh, 150px) + env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: center; }
   .cbox { display: grid; gap: 8px; justify-items: center; padding: 14px 16px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(16px); box-shadow: 0 16px 40px rgba(0,0,0,.45); }
   .bids { display: grid; grid-template-columns: repeat(8, 44px); gap: 6px; } .bid { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.08); color: var(--ink); font: 800 17px system-ui; cursor: pointer; }
-  .bid:hover { background: linear-gradient(135deg, #F9A23A, #E8532A); }
+  .bid:hover { background: linear-gradient(135deg, var(--g1, #F9A23A), var(--g2, #E8532A)); }
   .cols { display: flex; gap: 12px; } .colb { width: 56px; height: 56px; border-radius: 50%; border: 3px solid #fff; cursor: pointer; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
   .btn.big { min-height: 52px; padding: 0 22px; font-size: 16px; border-radius: 16px; }
   .jcall { min-height: 60px; padding: 0 26px; border: 0; border-radius: 30px; background: #C8323F; color: #fff; font: 800 24px "Kohinoor Devanagari","Noto Sans Devanagari",sans-serif; cursor: pointer;
@@ -181,7 +187,7 @@
 <div id="join"></div>
 <div id="status"></div><div id="toast"></div><div id="loading"></div>
 <div id="stick"><i></i></div>
-<script src="config.js?v=20261129235305"></script>
-<script type="module" src="main.js?v=20261129235305"></script>
+<script src="config.js?v=20261130001616"></script>
+<script type="module" src="main.js?v=20261130001616"></script>
 </body>
 </html>

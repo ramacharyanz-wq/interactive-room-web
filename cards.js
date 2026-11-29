@@ -4,8 +4,8 @@
 // send requests (bid / play / draw / colour / call). Your hand is on screen (big, tappable); everyone else's cards, the
 // tricks, the piles are 3D cards on the mat. Plan: CARDS_PLAN.md.
 import * as THREE from "three"
-import { cbCardSVG, cbBackSVG, cbMatSVG, jpCardSVG, jpBackSVG, jpMatSVG, svgTexture, svgURL, JHEX, SUIT_SYM } from "./cardart.js?v=20261129235305"
-import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261129235305"
+import { cbCardSVG, cbBackSVG, cbMatSVG, jpCardSVG, jpBackSVG, jpMatSVG, svgTexture, svgURL, JHEX, SUIT_SYM } from "./cardart.js?v=20261130001616"
+import { play as sfx, preload as sfxPreload } from "./sfx.js?v=20261130001616"
 
 const C0 = new THREE.Vector3(0.73, 0.70, 2.26), MAT = 0.62, CW = 0.063, CH = 0.088
 const SEAT_DIR = [[0, -1], [-1, 0], [0, 1], [1, 0]]                         // foot · window-wall side · pillows · room side

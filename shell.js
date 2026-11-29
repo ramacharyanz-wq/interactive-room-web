@@ -1,8 +1,8 @@
 // The in-room interface (29 Nov 2026 pro pass): a clean top bar — room chip (tap: people) + Invite · Play · Photos ·
 // Menu — and one sheet component for every panel: a centred card on a computer, a bottom sheet on a phone held upright,
 // a side panel on a phone held sideways. Everything is ≥ 44 px to touch, closes with ✕, Esc or a tap outside.
-import { characterPicker } from "./lobby.js?v=20261129235305"
-import { CAST } from "./crew.js?v=20261129235305"
+import { characterPicker } from "./lobby.js?v=20261130001616"
+import { CAST } from "./crew.js?v=20261130001616"
 
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild }
 const ICON = {
@@ -137,11 +137,18 @@ export class Shell {
       <button class="mi" data-a="char"><span><b>Change character</b><span>${CAST.find((c) => c.kind === this.api.me().kind)?.animal}</span></span><span class="chev">›</span></button>
       <button class="mi" data-a="help"><span><b>How to play</b><span>controls for ${this.api.touch ? "touch" : "mouse & keyboard"}</span></span><span class="chev">›</span></button>
       ${tog("sound", "Sound", st.sound)}
-      ${tog("hq", "Sharp graphics", st.hq, "turn off to save battery")}
+      <div class="mi static"><span><b>Graphics</b><span>Ultra looks best · Battery lasts longest</span></span></div>
+      <div class="seg four" data-gfx>${this.api.graphics().list.map((g) => `<button data-g="${g.k}" class="${this.api.graphics().preset === g.k ? "on" : ""}">${g.label}</button>`).join("")}</div>
+      <div class="mi static"><span><b>Accent colour</b></span><span class="accs">${["saffron", "ocean", "jade", "violet", "rose"].map((a) => `<button class="acc ${this.api.accent() === a ? "on" : ""}" data-acc="${a}" aria-label="${a}"></button>`).join("")}</span></div>
+      <div class="mi static"><span><b>Field of view</b><span>how much of the room you see</span></span></div>
+      <div class="seg four" data-fovs>${[[52, "Narrow"], [60, "Normal"], [70, "Wide"], [80, "Extra wide"]].map(([v, l]) => `<button data-fov="${v}" class="${this.api.fov() === v ? "on" : ""}">${l}</button>`).join("")}</div>
       ${this.api.touch ? "" : tog("scroll", "Reverse scroll", st.scrollRev, "if the wheel moves you the wrong way")}
       ${this.api.canFullscreen ? `<button class="mi" data-a="fs"><span><b>Full screen</b></span><span class="chev">›</span></button>` : ""}
       <button class="mi" data-a="prank"><span><b>Closet prank ${st.armed ? "· armed 🤫" : ""}</b><span>${st.armed ? "tap to disarm" : "arm the ghost in the closet — shh"}</span></span><span class="chev">›</span></button>
       <button class="mi danger" data-a="leave"><span><b>Leave room</b></span></button></div>`
+    b.querySelectorAll("[data-g]").forEach((x) => x.onclick = () => { this.api.setGraphics(x.dataset.g); b.querySelectorAll("[data-g]").forEach((y) => y.classList.toggle("on", y === x)) })
+    b.querySelectorAll("[data-acc]").forEach((x) => x.onclick = () => { this.api.setAccent(x.dataset.acc); b.querySelectorAll("[data-acc]").forEach((y) => y.classList.toggle("on", y === x)) })
+    b.querySelectorAll("[data-fov]").forEach((x) => x.onclick = () => { this.api.setFov(+x.dataset.fov); b.querySelectorAll("[data-fov]").forEach((y) => y.classList.toggle("on", y === x)) })
     b.querySelectorAll("[data-t]").forEach((x) => x.onclick = () => { const on = this.api.toggle(x.dataset.t); x.querySelector(".sw").classList.toggle("on", on) })
     b.querySelectorAll("[data-a]").forEach((x) => x.onclick = () => {
       const a = x.dataset.a

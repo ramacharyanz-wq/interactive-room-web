@@ -1,8 +1,8 @@
 // On-screen interface for the bed card games (cards.js): seats + settings, your hand (big, tappable, playable cards lift
 // and glow), player chips by their places, bidding, colour picker, झटपट! button, round scores, back-to-my-seat, guides.
 import * as THREE from "three"
-import { cardImg, legalFor, GAMES, jpCol, jpVal, cbSuit } from "./cards.js?v=20261129235305"
-import { JHEX } from "./cardart.js?v=20261129235305"
+import { cardImg, legalFor, GAMES, jpCol, jpVal, cbSuit } from "./cards.js?v=20261130001616"
+import { JHEX } from "./cardart.js?v=20261130001616"
 
 const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
