@@ -7,7 +7,16 @@
 <style>
   html, body { margin: 0; height: 100%; background: #0d0f12; color: #f3f1ec; font: 15px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; overflow: hidden; touch-action: none; }
   canvas { display: block; }
-  #join { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 30%, #23262c, #0d0f12 70%); z-index: 10; }
+  #join { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 30%, #23262c, #0d0f12 70%); z-index: 10; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; padding: 12px 0; box-sizing: border-box; }
+  /* phones held sideways: short screen — a compact two-column card so Join is always on screen */
+  @media (max-height: 520px) {
+    #join form { width: min(640px, 92vw); padding: 14px 18px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-items: end; }
+    #join .full { grid-column: 1 / -1; }
+    #join h1 { font-size: 17px; grid-column: 1 / -1; } #join p { display: none; }
+    #join label { margin: 6px 0 3px; } #join input, #join select { padding: 8px 10px; }
+    #join form .colours { gap: 5px; flex-wrap: nowrap; } #join form .colours button { width: 22px; height: 22px; border-width: 2px; flex: none; }
+    #join .go { margin-top: 12px; padding: 10px; }
+  }
   #join form { width: min(340px, 86vw); padding: 28px; border-radius: 18px; background: rgba(255,255,255,0.06); backdrop-filter: blur(16px); box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
   #join h1 { margin: 0 0 4px; font-weight: 600; font-size: 22px; }
   #join p { margin: 0 0 18px; opacity: 0.65; font-size: 13px; }
@@ -41,11 +50,11 @@
   <form>
     <h1>Interactive Room</h1>
     <p>Join a friend's room. Pick your Paper Crew character; your friends see it float around the room.</p>
-    <label>Your name</label><input name="name" maxlength="16" required autocomplete="nickname">
-    <label>Room code</label><input name="room" maxlength="12" required autocapitalize="characters" placeholder="e.g. RAM-4821">
-    <label>Your character</label><select name="kind"></select>
-    <label>Your colour</label><div class="colours"></div>
-    <button class="go">Join</button>
+    <div><label>Your name</label><input name="name" maxlength="16" required autocomplete="nickname"></div>
+    <div><label>Room code</label><input name="room" maxlength="12" required autocapitalize="characters" placeholder="e.g. RAM-4821"></div>
+    <div><label>Your character</label><select name="kind"></select></div>
+    <div class="full"><label>Your colour</label><div class="colours"></div></div>
+    <button class="go" style="grid-column: 1 / -1">Join</button>
   </form>
 </div>
 <div id="status"></div><div id="toast"></div><div id="loading"></div>

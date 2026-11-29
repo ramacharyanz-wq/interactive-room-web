@@ -3,7 +3,7 @@
 import * as THREE from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js"
+import { RGBELoader } from "three/addons/loaders/RGBELoader.js"
 import { Net, makeId } from "./net.js"
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh"
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast   // fast hit tests
@@ -48,10 +48,19 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia("(pointer: coarse)"
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0
 document.body.prepend(renderer.domElement)
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
-scene.environmentIntensity = 0.32
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 0.18))          // a whisper of fill: the Mac keeps blacks deep
-const sun = new THREE.DirectionalLight(0xfff4e0, 1.25); sun.position.set(1.5, 4, 6); scene.add(sun)
+// Lighting copied from the Mac app (RoomScene.daylight + skyLight), so the web room looks the same: the same CC0 sky
+// (Poly Haven kloofendal_48d_partly_cloudy_puresky) for soft light and reflections, a sun in through the sliding door and
+// three soft daylight fills, in the Mac's proportions (5200 : 650 : 1100 : 600). Baked walls / ceiling / carpet are
+// shown exactly as rendered in Blender and are not lit again.
+const pmrem = new THREE.PMREMGenerator(renderer)
+new RGBELoader().load("sky_1k.hdr", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
+scene.environmentIntensity = 0.5
+const LUX = 2.15 / 5200
+function dl(lux, col, from, to) { const l = new THREE.DirectionalLight(col, lux * LUX); l.position.set(...from); l.target.position.set(...to); scene.add(l, l.target); return l }
+dl(5200, 0xffefd9, [7.0, 4.2, 0.6], [1.4, 0, 1.6])          // sun, in through the sliding door
+dl(650, 0xf7faff, [4, 2.5, 5], [1.5, 1, 0])                  // fill
+dl(1100, 0xffffff, [2.2, 5, 3], [1.6, 0, 1])                 // daylight bouncing round the room
+dl(600, 0xffffff, [1, 2, 3], [6.5, 1.2, 3.5])                // bounce off the sunlit floor
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.004, 60); camera.rotation.order = "YXZ"
 addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight) })
 
@@ -66,12 +75,28 @@ function prepareRoom(root, extra = false) {
   })
   root.traverse((o) => {
     if (!o.isMesh) return
-    let lm = false; for (let p = o; p; p = p.parent) if (p.name.startsWith("LM_")) lm = true
+    let lm = false, path = ""; for (let p = o; p; p = p.parent) { if (p.name.startsWith("LM_")) lm = true; path = "/" + p.name + path }
+    const tune = (fn) => { const arr = Array.isArray(o.material) ? o.material : [o.material]; const out = arr.map((m) => { const c = m.clone(); fn(c); return c }); o.material = Array.isArray(o.material) ? out : out[0] }
+    // Blender exports a white "sheen" on leather / cloth that the Mac's USD never shows (black leather went silver): off
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && "sheen" in m && m.sheen > 0) { m.sheen = 0; m.needsUpdate = true }
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && m.clearcoat > 0) m.clearcoat *= 0.4      // gloss as subtle as on the Mac
+    if (/Shade/.test(path) && !lm) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m?.color && /ShadeFabric/.test(m.name)) m.color.multiplyScalar(1.3)   // blinds: light grey as on the Mac
+    if (!lm && o.material?.isMeshStandardMaterial) {
+      // the Mac's touch-ups: cloth never shines (and is a touch darker), painted joinery is satin, the ceiling glows softly
+      if (/Duvet|SleepPillow|StripeCushion|CushionYarn|Blanket|Mattress|Fabric|HandleTab|Garland_marigold|Strap|LumbarCushion|SeatCushion|BackCushion|ArmPad|DuvetHem|Floor|Carpet|Mat|NotebookPages|NotebookRibbon|Notebook/.test(path))
+        tune((m) => { m.roughness = 1; m.metalness = 0; if (!/Frame|Floor/.test(path)) m.color.multiplyScalar(0.84); if ("specularIntensity" in m) m.specularIntensity = 0; if ("clearcoat" in m) m.clearcoat = 0 })
+      else if (/^(Door|Closet|Skirting|Architrave|Jamb|Switch)/.test(o.name) || /\/(Door|Closet|Skirting|Architrave|Jamb|Switch)/.test(path)) {
+        if (!/^(SD|SlideDoor)/.test(o.name)) tune((m) => { const hsl = {}; m.color.getHSL(hsl); if (hsl.l >= 0.15) { m.metalness = 0; m.roughness = 0.62; if ("clearcoat" in m) m.clearcoat = 0 } })
+      } else if (/\/Ceiling(\/|$)/.test(path)) tune((m) => { m.color.setRGB(0.93, 0.91, 0.88); m.roughness = 0.95; m.emissive.setRGB(0.93, 0.9, 0.86); m.emissiveIntensity = 0.55 })
+      else if (/^(CeilDownlight|SmokeAlarm)/.test(o.name)) { const w = /^SmokeAlarmVents/.test(o.name) ? 0.62 : /^SmokeAlarmLED/.test(o.name) ? 0.5 : /^CeilDownlightLens/.test(o.name) ? 0.86 : 0.92
+        o.material = new THREE.MeshBasicMaterial({ color: /^SmokeAlarmLED/.test(o.name) ? 0xbf1f1a : new THREE.Color(w, w, w), toneMapped: false }) }
+      else if (/PhotoFrames/.test(path) && /Photo$/.test(o.name) && o.material.map) o.material = new THREE.MeshBasicMaterial({ map: o.material.map, color: new THREE.Color(0.93, 0.93, 0.93), toneMapped: false })
+    }
     const m = o.material
     if (lm && m.map) {                                            // baked Cycles lighting: show the texture exactly as rendered
       o.material = new THREE.MeshBasicMaterial({ map: m.map, toneMapped: false })   // as baked, like the Mac (no extra tone curve)
     } else if ((/Pane/.test(o.name) && !/Panel/.test(o.name)) || /Glass$/.test(o.name)) {  // window + sliding-door glass
-      o.material = new THREE.MeshBasicMaterial({ color: 0xdfe8ee, transparent: true, opacity: 0.035, depthWrite: false })   // clear glass, no milky film
+      o.material = new THREE.MeshStandardMaterial({ color: 0xe6e6e6, roughness: 0.02, metalness: 0, transparent: true, opacity: /PhotoFrames/.test(path) ? 0.025 : 0.06, depthWrite: false })   // clear glass (as the Mac)
     } else if (/Outside/.test(o.name) && m.map) {
       o.material = new THREE.MeshBasicMaterial({ map: m.map, toneMapped: false })
     }
