@@ -13,7 +13,10 @@ import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js"
 
 const Q = new URLSearchParams(location.search)
 const CFG = window.ROOM_CONFIG || {}                       // config.js (optional): { roomUrl, supabaseUrl, supabaseKey }
-const ROOM_URL = Q.get("glb") || CFG.roomUrl || "room.glb"          // public: the room without personal photos
+const PHONE = matchMedia("(pointer: coarse)").matches
+// public room (no personal photos); phones get the light copy (images ≤ 1024 px) — the full one needs ~590 MB of
+// graphics memory and phone browsers give up (black screen)
+const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb" : "room.glb")
 const EYE = 1.55, BOUNDS = { x: [0.2, 2.9], z: [0.2, 3.16] }   // the real room: 3.10 x 3.36 m (same limits as the Mac app)
 const $ = (s) => document.querySelector(s)
 
@@ -43,10 +46,13 @@ form.onsubmit = (e) => {
 if (Q.get("name") && Q.get("room")) queueMicrotask(() => { form.name.value = Q.get("name"); form.room.value = Q.get("room"); if (Q.get("kind")) form.kind.value = Q.get("kind"); form.requestSubmit() })
 
 // ---------------------------------------------------------------- scene
-const renderer = new THREE.WebGLRenderer({ antialias: true })
-renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia("(pointer: coarse)").matches ? 1.5 : 2)); renderer.setSize(innerWidth, innerHeight)
+const renderer = new THREE.WebGLRenderer({ antialias: !PHONE, powerPreference: "high-performance" })
+renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.25 : 2)); renderer.setSize(innerWidth, innerHeight)
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0
 document.body.prepend(renderer.domElement)
+// if the phone's browser still runs out of graphics memory, say so instead of a silent black screen
+renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); const l = document.querySelector("#loading"); l.innerHTML = "Your phone ran out of graphics memory.<br><u>Tap to reload</u>"; l.style.pointerEvents = "auto"; l.onclick = () => location.reload() })
+addEventListener("error", (e) => { const l = document.querySelector("#loading"); if (l && !l.textContent) l.textContent = "Something went wrong: " + (e.message || "error") })
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
 // Lighting copied from the Mac app (RoomScene.daylight + skyLight), so the web room looks the same: the same CC0 sky
 // (Poly Haven kloofendal_48d_partly_cloudy_puresky) for soft light and reflections, a sun in through the sliding door and
@@ -77,6 +83,8 @@ function prepareRoom(root, extra = false) {
     if (!o.isMesh) return
     let lm = false, path = ""; for (let p = o; p; p = p.parent) { if (p.name.startsWith("LM_")) lm = true; path = "/" + p.name + path }
     const tune = (fn) => { const arr = Array.isArray(o.material) ? o.material : [o.material]; const out = arr.map((m) => { const c = m.clone(); fn(c); return c }); o.material = Array.isArray(o.material) ? out : out[0] }
+    // phones: skip the fine surface-relief maps (about half the graphics memory, barely visible on a small screen)
+    if (PHONE) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m?.normalMap) { m.normalMap.dispose(); m.normalMap = null; m.needsUpdate = true }
     // Blender exports a white "sheen" on leather / cloth that the Mac's USD never shows (black leather went silver): off
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && "sheen" in m && m.sheen > 0) { m.sheen = 0; m.needsUpdate = true }
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && m.clearcoat > 0) m.clearcoat *= 0.4      // gloss as subtle as on the Mac
@@ -297,6 +305,10 @@ function walk(dt) {
     }
   }
   camera.position.copy(eye); camera.rotation.set(pitch, yaw, 0)
+  // near clipping: 4 mm only when landed (tiny close-ups); 3 cm while flying, so thin layers far away (the MSI's screen
+  // under its glass) don't flicker through each other — owner saw the monitor "cracky" from across the room
+  const near = !fan || glide?.land ? 0.004 : eye.y - groundAt(eye.x, eye.z, eye.y + 0.02) < 0.12 ? 0.008 : 0.03
+  if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix() }
 }
 function phoneButtons() {                                                 // phones: rise, land / fly, sink
   const wrap = document.createElement("div"); wrap.id = "flyBtns"
