@@ -4,54 +4,43 @@ import * as THREE from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js"
-import { Net, makeId } from "./net.js?v=20261129211545"
+import { Net, makeId } from "./net.js?v=20261129220448"
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh"
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast   // fast hit tests
-import { Orb, COLOURS } from "./orb.js?v=20261129211545"
-import { KINDS } from "./crew.js?v=20261129211545"
-import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261129211545"
-import { Coaster } from "./coaster.js?v=20261129211545"
-import { Aarti } from "./aarti.js?v=20261129211545"
-import { Ghost } from "./ghost.js?v=20261129211545"
+import { Orb, COLOURS } from "./orb.js?v=20261129220448"
+import { KINDS } from "./crew.js?v=20261129220448"
+import { lobby, cleanCode } from "./lobby.js?v=20261129220448"
+import { Shell } from "./shell.js?v=20261129220448"
+import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261129220448"
+import { Coaster } from "./coaster.js?v=20261129220448"
+import { Aarti } from "./aarti.js?v=20261129220448"
+import { Ghost } from "./ghost.js?v=20261129220448"
 
 const Q = new URLSearchParams(location.search)
 const CFG = window.ROOM_CONFIG || {}                       // config.js (optional): { roomUrl, supabaseUrl, supabaseKey }
 const PHONE = matchMedia("(pointer: coarse)").matches
 // public room (no personal photos); phones get the light copy (images ≤ 1024 px) — the full one needs ~590 MB of
 // graphics memory and phone browsers give up (black screen)
-const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261129211545" : "room.glb?v=20261129211545")
+const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261129220448" : "room.glb?v=20261129220448")
 const EYE = 1.55, BOUNDS = { x: [0.2, 2.9], z: [0.2, 3.16] }   // the real room: 3.10 x 3.36 m (same limits as the Mac app)
 const $ = (s) => document.querySelector(s)
 
-// ---------------------------------------------------------------- join card
-const form = $("#join form"), colourRow = $(".colours")
-let colour = localStorage.ir_colour || COLOURS[Math.floor(Math.random() * 4)]
-COLOURS.forEach((c) => {
-  const b = document.createElement("button"); b.type = "button"; b.style.background = c; b.style.color = c
-  b.className = c === colour ? "on" : ""; b.onclick = () => { colour = c; colourRow.querySelectorAll("button").forEach((x) => x.className = x === b ? "on" : "") }
-  colourRow.appendChild(b)
-})
-KINDS.forEach((k) => { const o = document.createElement("option"); o.value = k.kind; o.textContent = k.animal; form.kind.appendChild(o) })
-form.kind.value = localStorage.ir_kind || KINDS[Math.floor(Math.random() * KINDS.length)].kind
-const pickColour = (c) => { colour = c; colourRow.querySelectorAll("button").forEach((x) => x.className = x.dataset.c === c ? "on" : "") }
-colourRow.querySelectorAll("button").forEach((b, i) => b.dataset.c = COLOURS[i])
-form.kind.onchange = () => pickColour(KINDS.find((k) => k.kind === form.kind.value).hex)
-form.name.value = localStorage.ir_name || ""; form.room.value = Q.get("room") || localStorage.ir_room || ""
-form.onsubmit = (e) => {
-  e.preventDefault()
-  const name = form.name.value.trim(), room = form.room.value.trim().toUpperCase()
-  const kind = form.kind.value
-  localStorage.ir_name = name; localStorage.ir_room = room; localStorage.ir_colour = colour; localStorage.ir_kind = kind
-  goLandscape(); $("#join").remove(); checkRotate(); start({ id: makeId(), name, colour, kind }, room)
-}
-
-// testing / shared links: ?name=Ram&room=RAM-1 joins straight away; ?at=x,z,yaw places the view
-if (Q.get("name") && Q.get("room")) queueMicrotask(() => { form.name.value = Q.get("name"); form.room.value = Q.get("room"); if (Q.get("kind")) form.kind.value = Q.get("kind"); form.requestSubmit() })
+// ---------------------------------------------------------------- start screen (lobby.js) → the room
+// sound on/off for everything (every module makes its own AudioContext: keep a list, suspend them all)
+const audioCtxs = []; let soundOn = localStorage.ir_sound !== "0"
+{ const AC = window.AudioContext || window.webkitAudioContext
+  if (AC) window.AudioContext = class extends AC { constructor(...a) { super(...a); audioCtxs.push(this); if (!soundOn) this.suspend() } } }
+// phones only let sound start right after a tap: every tap / key wakes every sound engine (coaster, Ludo, ghost, …)
+const unlockAudio = () => { if (soundOn) for (const c of audioCtxs) if (c.state !== "running") c.resume().catch(() => {}) }
+for (const ev of ["pointerdown", "touchend", "keydown"]) addEventListener(ev, unlockAudio, { capture: true, passive: true })
+if (Q.get("name") && Q.get("room")) queueMicrotask(() => enter({ name: Q.get("name"), room: cleanCode(Q.get("room")), kind: Q.get("kind") || "tiger", colour: COLOURS[0], created: false }))
+else lobby().then(enter)
+function enter(p) { goLandscape(); $("#join").remove(); checkRotate(); start({ id: makeId(), name: p.name, colour: p.colour, kind: p.kind }, p.room, p.created) }
 
 // ---------------------------------------------------------------- scene
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" })
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight)   // phones too: crisp (owner: 1.25 looked low quality)
-renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0
+renderer.setPixelRatio(Math.min(devicePixelRatio, localStorage.ir_hq === "0" ? 1 : 2)); renderer.setSize(innerWidth, innerHeight)   // phones too: crisp (owner: 1.25 looked low quality)
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.35
 document.body.prepend(renderer.domElement)
 // if the phone's browser still runs out of graphics memory, say so instead of a silent black screen
 renderer.domElement.addEventListener("webglcontextlost", (e) => {
@@ -66,10 +55,11 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
 // three soft daylight fills, in the Mac's proportions (5200 : 650 : 1100 : 600). Baked walls / ceiling / carpet are
 // shown exactly as rendered in Blender and are not lit again.
 const pmrem = new THREE.PMREMGenerator(renderer)
-new RGBELoader().load("sky_1k.hdr?v=20261129211545", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
-scene.environmentIntensity = 0.5
-const LUX = 2.15 / 5200
-function dl(lux, col, from, to) { const l = new THREE.DirectionalLight(col, lux * LUX); l.position.set(...from); l.target.position.set(...to); scene.add(l, l.target); return l }
+new RGBELoader().load("sky_1k.hdr?v=20261129220448", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
+scene.environmentIntensity = 1.1
+const LUX = 1.6 / 5200
+const sunLights = []
+function dl(lux, col, from, to) { const l = new THREE.DirectionalLight(col, lux * LUX); l.position.set(...from); l.target.position.set(...to); scene.add(l, l.target); sunLights.push(l); l.userData.base = l.intensity; return l }
 dl(5200, 0xffefd9, [7.0, 4.2, 0.6], [1.4, 0, 1.6])          // sun, in through the sliding door
 dl(650, 0xf7faff, [4, 2.5, 5], [1.5, 1, 0])                  // fill
 dl(1100, 0xffffff, [2.2, 5, 3], [1.6, 0, 1])                 // daylight bouncing round the room
@@ -77,7 +67,7 @@ dl(600, 0xffffff, [1, 2, 3], [6.5, 1.2, 3.5])                // bounce off the s
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.004, 60); camera.rotation.order = "YXZ"
 addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight) })
 
-const shared = { closet: false, lights: false }
+const shared = { closet: false, lights: true }        // lights ON = the room as it normally looks
 let closetParts = [], ceilingLamps = []
 
 function prepareRoom(root, extra = false) {
@@ -125,7 +115,7 @@ function prepareRoom(root, extra = false) {
   if (extra) return
   // the left closet leaf slides open like in the Mac app (its floor groove stays)
   root.traverse((o) => { if (o.name.startsWith("ClosetLeft") && !o.name.includes("Groove") && !closetPartsHasAncestor(o)) closetParts.push({ o, x: o.position.x }) })
-  for (const x of [1.0, 2.1]) { const l = new THREE.PointLight(0xfff3e2, 0, 4.5, 1.6); l.position.set(x, 2.25, 1.68); scene.add(l); ceilingLamps.push(l) }
+
 }
 function closetPartsHasAncestor(o) { for (let p = o.parent; p; p = p.parent) if (p.name.startsWith("ClosetLeft")) return true; return false }
 
@@ -137,21 +127,73 @@ const MEDIA = CFG.mediaFunction || (CFG.supabaseUrl && CFG.supabaseUrl + "/funct
 let roomCode = ""
 function slotOf(o) { for (let p = o; p; p = p.parent) for (const [k, n] of Object.entries(SLOTS)) if (p.name === n) return k; return null }
 function slotMeshes(slot) { const out = []; room?.getObjectByName(SLOTS[slot])?.traverse((m) => m.isMesh && out.push(m)); return out }
+const mediaOrig = {}, mediaCustom = new Set()
 async function applyMedia(slot, url) {
   const tex = await new THREE.TextureLoader().loadAsync(url); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
+  mediaCustom.add(slot)
   if (screens[slot]) { screens[slot].tex = tex; screens[slot].dirty = true; return }
-  for (const m of slotMeshes(slot)) { m.material = m.material.clone(); m.material.map = tex; m.material.needsUpdate = true }
+  const ms = slotMeshes(slot); mediaOrig[slot] ||= ms.map((m) => m.material)
+  for (const m of ms) { m.material = m.material.clone(); m.material.map = tex; m.material.needsUpdate = true }
+}
+function resetMediaLocal(slot) {
+  mediaCustom.delete(slot)
+  if (screens[slot]) { screens[slot].tex = screens[slot].defTex; screens[slot].dirty = true; return }
+  const o = mediaOrig[slot]; if (o) slotMeshes(slot).forEach((m, i) => m.material = o[i] || m.material)
 }
 async function loadMedia() {
   if (!MEDIA) return
   const r = await fetch(MEDIA, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: roomCode, action: "list" }) })
   const j = await r.json().catch(() => ({}))
-  for (const [slot, url] of Object.entries(j.media || {})) applyMedia(slot, url)
+  wallLayout = j.layout && typeof j.layout === "object" ? j.layout : {}
+  for (const [slot, url] of Object.entries(j.media || {})) { if (/^wall/.test(slot)) { if (wallLayout[slot]) hangPicture(slot, url, wallLayout[slot]) } else applyMedia(slot, url) }
+}
+// ---------------------------------------------------------------- pictures hung anywhere on the walls (owner 29 Nov)
+let wallLayout = {}, placing = null; const wallPics = {}
+async function hangPicture(slot, url, L) {
+  const tex = await new THREE.TextureLoader().loadAsync(url); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
+  const old = wallPics[slot]; if (old) old.group.removeFromParent()
+  const w = L.w || 0.42, h = w * tex.image.height / tex.image.width, f = 0.022, d = 0.016
+  const g = new THREE.Group(); g.name = "WallPic_" + slot
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 })); pic.position.z = d / 2 + 0.0005; g.add(pic)
+  const oak = new THREE.MeshStandardMaterial({ color: 0xc89a5e, roughness: 0.6 })
+  for (const [x, y, bw, bh] of [[0, h / 2 + f / 2, w + 2 * f, f], [0, -h / 2 - f / 2, w + 2 * f, f], [-w / 2 - f / 2, 0, f, h], [w / 2 + f / 2, 0, f, h]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, d), oak); b.position.set(x, y, 0); g.add(b) }
+  const back = new THREE.Mesh(new THREE.BoxGeometry(w, h, d * 0.6), new THREE.MeshStandardMaterial({ color: 0x3a2a18 })); back.position.z = -d * 0.2; g.add(back)
+  const p = new THREE.Vector3(...L.p), n = new THREE.Vector3(...L.n); g.position.copy(p).addScaledVector(n, d / 2 + 0.002); g.lookAt(g.position.clone().add(n))
+  ;(room || scene).add(g); wallPics[slot] = { group: g, url, L }; darkDirty = true
+}
+function takeDown(slot) { const w = wallPics[slot]; if (w) w.group.removeFromParent(); delete wallPics[slot]; delete wallLayout[slot] }
+function saveLayout() { fetch(MEDIA, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: roomCode, action: "layout", layout: wallLayout }) }).catch(() => {}) }
+function wallSlotOf(o) { for (let p = o; p; p = p.parent) if (p.name?.startsWith("WallPic_")) return p.name.slice(8); return null }
+function startPlacing(slot, url) {
+  placing = { slot, url }; $("#placeBar")?.remove()
+  const b = document.createElement("div"); b.id = "placeBar"; b.className = "row"
+  b.innerHTML = `<span style="padding:0 6px;font-weight:600">Tap a wall to hang your picture</span><button class="btn sm" id="pcancel">Cancel</button>`
+  b.style.cssText = "position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));align-items:center;padding:8px 8px 8px 14px;border-radius:18px;background:rgba(18,20,26,.85);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);margin:0;gap:10px"
+  document.body.appendChild(b); b.querySelector("#pcancel").onclick = (e) => { e.stopPropagation(); placing = null; b.remove(); fetch(MEDIA, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: roomCode, action: "delete", slot }) }).catch(() => {}) }
+}
+function placeAt(hit) {
+  const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null
+  let isWall = false; for (let o = hit.object; o; o = o.parent) if (/^(LM_)?(Front|Back|Left|Right)Wall/.test(o.name)) isWall = true
+  if (!n || Math.abs(n.y) > 0.35 || !isWall) { toast("Tap a bare wall — pictures hang on walls"); return }
+  n.y = 0; n.normalize()
+  const p = hit.point.clone(); p.y = Math.max(0.5, Math.min(2.0, p.y))
+  const { slot, url } = placing; placing = null; $("#placeBar")?.remove()
+  const L = { p: p.toArray().map((v) => +v.toFixed(3)), n: n.toArray().map((v) => +v.toFixed(3)), w: 0.42 }
+  wallLayout[slot] = L; hangPicture(slot, url, L); saveLayout(); net?.send("act", { what: "wallpic", slot, url, L }); toast("Hung on the wall — everyone in the room can see it")
+}
+function offerWallPic(slot, x, y) {
+  $("#wallMenu")?.remove()
+  const c = document.createElement("div"); c.id = "wallMenu"; c.className = "row"; c.innerHTML = `<button class="btn sm primary" data-a="ch">Change</button><button class="btn sm" data-a="rm">Take it down</button>`
+  c.style.cssText = `position:fixed;z-index:9;left:${Math.min(innerWidth - 240, x)}px;top:${Math.max(60, y - 60)}px;padding:6px;border-radius:14px;background:rgba(18,20,26,.85);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);margin:0`
+  document.body.appendChild(c); setTimeout(() => c.remove(), 4500)
+  c.onclick = (e) => { e.stopPropagation(); const a = e.target.dataset.a; c.remove()
+    if (a === "ch") { pickSlot = slot; picker.click() }
+    if (a === "rm") { takeDown(slot); saveLayout(); fetch(MEDIA, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: roomCode, action: "delete", slot }) }).catch(() => {}); net?.send("act", { what: "wallpic", slot, remove: true }); toast("Taken down") } }
 }
 // fit the chosen picture to the shape of the frame / window it goes into (cover-crop), at most 2048 px, as WebP
 async function fitPicture(file, slot) {
   const img = await createImageBitmap(file)
-  const cur = slotMeshes(slot)[0]?.material?.map?.image
+  const cur = /^wall/.test(slot) ? null : slotMeshes(slot)[0]?.material?.map?.image
   const aspect = cur && cur.width ? cur.width / cur.height : img.width / img.height
   let w = Math.min(2048, img.width), h = Math.round(w / aspect); if (h > 2048) { h = 2048; w = Math.round(h * aspect) }
   const c = document.createElement("canvas"); c.width = w; c.height = h
@@ -168,6 +210,7 @@ picker.onchange = async () => {
     const fd = new FormData(); fd.append("code", roomCode); fd.append("slot", slot); fd.append("file", await fitPicture(file, slot), "photo.webp")
     const r = await fetch(MEDIA, { method: "POST", body: fd }); const j = await r.json()
     if (!r.ok) throw new Error(j.error || "Upload failed")
+    if (/^wall/.test(slot)) { if (wallPics[slot]) { hangPicture(slot, j.url, wallLayout[slot]); net?.send("act", { what: "wallpic", slot, url: j.url, L: wallLayout[slot] }); toast("Picture changed") } else startPlacing(slot, j.url); return }
     await applyMedia(slot, j.url); net?.send("act", { what: "media", slot, url: j.url }); toast("Photo changed for everyone in the room")
   } catch (e) { toast(e.message) }
 }
@@ -320,10 +363,14 @@ canvas.addEventListener("pointermove", (e) => {
   hoverRay.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera)
   const h = hoverRay.intersectObject(room, true)[0]; let clickable = false
   if (ludo?.open && hoverRay.intersectObjects([ludo.die, ...ludo.pawns.flat()], false).length) clickable = true
+  if (aarti?.hitLever(hoverRay)) clickable = true
+  if (placing || (h && wallSlotOf(h.object))) clickable = true
   for (let o = h?.object; o; o = o.parent) if (/^(Closet(Left|Right)|Switch(Plate|Rocker)|CoasterToggle)/.test(o.name) || (MEDIA && slotOf(o))) { clickable = true; break }
   canvas.style.cursor = clickable ? "pointer" : "grab"
 })
 const fwd = new THREE.Vector3(), right = new THREE.Vector3(), tv = new THREE.Vector3()
+let nearTick = 0, nearTarget = 0.03; const nearRay = new THREE.Raycaster(); nearRay.firstHitOnly = true; const tmpDir = new THREE.Vector3()
+const nearDirs = [[0, 0, -1], [0.5, 0, -0.85], [-0.5, 0, -0.85], [0, 0.5, -0.85], [0, -0.5, -0.85]].map((v) => new THREE.Vector3(...v).normalize())
 function walk(dt) {
   // look: light smoothing so drags and swipes feel soft
   const lk = Math.min(1, dt * (TOUCH ? 16 : 22)); yaw += (lookYaw - yaw) * lk; pitch += (lookPitch - pitch) * lk
@@ -356,9 +403,15 @@ function walk(dt) {
     }
   }
   camera.position.copy(eye); camera.rotation.set(pitch, yaw, 0)
-  // near clipping: 4 mm only when landed (tiny close-ups); 3 cm while flying, so thin layers far away (the MSI's screen
-  // under its glass) don't flicker through each other — owner saw the monitor "cracky" from across the room
-  const near = !fan || glide?.land ? 0.004 : eye.y - groundAt(eye.x, eye.z, eye.y + 0.02) < 0.12 ? 0.008 : 0.03
+  // near clipping, adaptive (owner: door seams / edges flickered): as far forward as is safe — the closest surface in
+  // front of / below you × 0.35, between 4 mm (landed close-ups) and 12 cm (across the room: thin seams stay steady)
+  if (room && ++nearTick % 6 === 0) {
+    let d = 9; nearRay.far = 3
+    for (const dir of nearDirs) { nearRay.set(camera.position, tmpDir.copy(dir).applyQuaternion(camera.quaternion)); const h = nearRay.intersectObject(room, true)[0]; if (h && h.distance < d) d = h.distance }
+    nearRay.set(camera.position, DOWN); const h = nearRay.intersectObject(room, true)[0]; if (h && h.distance < d) d = h.distance
+    nearTarget = Math.max(0.004, Math.min(0.12, d * 0.35))
+  }
+  const near = nearTarget
   if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix() }
 }
 function phoneButtons() {                                                 // phones: rise, land / fly, sink
@@ -385,14 +438,6 @@ function goLandscape() {
 const IOS = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
 const STANDALONE = navigator.standalone || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches
 if (IOS && !STANDALONE && $("#fsTip")) $("#fsTip").style.display = "block"
-// Android: a full-screen button in the room whenever the page isn't full screen (the browser needs a tap to allow it)
-if (TOUCH && !IOS && document.fullscreenEnabled) {
-  const fb = document.createElement("button"); fb.textContent = "⛶ Full screen"
-  fb.style.cssText = "position:fixed;z-index:6;top:calc(10px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));padding:8px 12px;border-radius:18px;border:1px solid rgba(255,255,255,.25);background:rgba(20,22,28,.5);color:#fff;font:600 12px system-ui;backdrop-filter:blur(8px)"
-  fb.onclick = () => goLandscape(); document.body.appendChild(fb)
-  const sync = () => fb.style.display = document.fullscreenElement || $("#join") ? "none" : "block"
-  document.addEventListener("fullscreenchange", sync); setInterval(sync, 1000); sync()
-}
 const rotateCard = document.createElement("div"); rotateCard.id = "rotate"
 rotateCard.innerHTML = '<div style="font-size:46px;transform:rotate(90deg);margin-bottom:14px">📱</div>Turn your phone sideways<br><span style="opacity:.6;font-size:13px">the room plays in landscape</span>'
 rotateCard.style.cssText = "position:fixed;inset:0;z-index:20;display:none;place-items:center;align-content:center;text-align:center;background:#0d0f12;color:#f3f1ec;font:600 17px/1.5 system-ui"
@@ -406,9 +451,12 @@ function click(e) {
   if (!room) return
   ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera)
   if (aarti?.active || ghost?.phase) return                                // at the shrine / mid-scare: clicks do nothing (the switch is dead)
+  if (aarti?.hitLever(ray)) { playGame("aarti"); return }
   if (ludo?.click(ray)) return
   const hit = ray.intersectObject(room, true)[0]; if (!hit) return
   net?.send("act", { what: "beam", to: hit.point.toArray() })
+  if (placing) { placeAt(hit); return }
+  const ws = wallSlotOf(hit.object); if (ws) { offerWallPic(ws, e.clientX, e.clientY); return }
   const slot = slotOf(hit.object)
   if (slot && screens[slot]) { wakeScreen(slot); net?.send("act", { what: "screen", slot }); if (MEDIA) offerPhoto(slot, e.clientX, e.clientY); return }
   if (slot && MEDIA) { offerPhoto(slot, e.clientX, e.clientY); return }
@@ -427,12 +475,27 @@ function click(e) {
 let closetAmt = 0
 function setCloset(open, who) { shared.closet = open; closetAmt = open ? 1 : 0; if (who) toast(`${who} ${open ? "opened" : "closed"} the closet`) }
 function setLights(on, who) { shared.lights = on; if (who) toast(`${who} switched the lights ${on ? "on" : "off"}`) }
-let closetT = 0, lightT = 0
+let closetT = 0, lightT = 1
 function animateShared(dt) {
   closetT += (closetAmt - closetT) * Math.min(1, dt * 4)
   for (const c of closetParts) c.o.position.x = c.x + 0.56 * closetT
-  lightT += ((shared.lights ? 1 : 0) - lightT) * Math.min(1, dt * 5)
-  for (const l of ceilingLamps) l.intensity = 3.2 * lightT
+  // the wall switch (owner 29 Nov): ON = the room as it normally looks; OFF = the room goes dark and cold, like the
+  // ghost's blackout (no red glow). Shared with everyone. Fades over about half a second.
+  const k0 = lightT; lightT += ((shared.lights ? 1 : 0) - lightT) * Math.min(1, dt * 5); if (Math.abs(lightT - (shared.lights ? 1 : 0)) < 0.002) lightT = shared.lights ? 1 : 0
+  if (lightT !== k0 || darkDirty) setDarkness(1 - lightT)
+}
+let darkDirty = true; const darkBase = new Map(), COLD = new THREE.Color(0.07, 0.10, 0.12), WHITE = new THREE.Color(1, 1, 1), tmpC = new THREE.Color()
+let skyBase = null, envBase = null
+function setDarkness(d) {
+  darkDirty = false
+  const roots = [room, ludo?.root, coaster?.coinRoot, coaster?.board?.root, ludo?.wall, aarti?.lever, wallClock].filter(Boolean)
+  for (const r of roots) r.traverse((o) => { if (!o.isMesh || o.userData.noDark) return
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) { if (!m?.color || m.userData?.screenGlow) continue
+      if (!darkBase.has(m)) darkBase.set(m, { c: m.color.clone(), e: m.emissiveIntensity })
+      const b = darkBase.get(m); m.color.copy(b.c).multiply(tmpC.copy(WHITE).lerp(COLD, d)); if (b.e !== undefined) m.emissiveIntensity = b.e * (1 - d) } })
+  skyBase ||= scene.background.clone(); envBase ??= scene.environmentIntensity
+  if (!ghost?.saved) { scene.background = skyBase.clone().lerp(new THREE.Color(0x05070a), d); scene.environmentIntensity = envBase * (1 - 0.9 * d) }
+  for (const l of sunLights) l.intensity = l.userData.base * (1 - 0.92 * d)
 }
 // smoke curling out of the closet (the ghost prank)
 let smokeOn = false; const puffs = []
@@ -464,7 +527,7 @@ function setupScreens(root) {
   for (const [slot, name, phone] of [["monitor", "MonitorScreen", false], ["phone", "iPhoneDisplay", true]]) {
     const o = root.getObjectByName(name); if (!o) continue
     const meshes = []; o.traverse((m) => m.isMesh && meshes.push(m))
-    screens[slot] = { meshes, off: meshes.map((m) => m.material), tex: paintedWallpaper(phone ? 590 : 1920, phone ? 1280 : 1080, phone), level: 0, target: 0, until: 0, dirty: true }
+    screens[slot] = { meshes, off: meshes.map((m) => m.material), get defTex() { return this._def }, _def: null, tex: paintedWallpaper(phone ? 590 : 1920, phone ? 1280 : 1080, phone), level: 0, target: 0, until: 0, dirty: true }; screens[slot]._def = screens[slot].tex
   }
 }
 function wakeScreen(slot) { const sc = screens[slot]; if (!sc) return; sc.target = 1; sc.until = performance.now() / 1000 + 15 }
@@ -476,7 +539,7 @@ function tickScreens(dt) {
     if (sc.level === before && !sc.dirty) continue
     sc.dirty = false
     if (sc.level <= 0.001) { sc.meshes.forEach((m, i) => m.material = sc.off[i]); continue }
-    if (!sc.mat || sc.mat.map !== sc.tex) sc.mat = new THREE.MeshBasicMaterial({ map: sc.tex, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })   // always over its cover glass
+    if (!sc.mat || sc.mat.map !== sc.tex) { sc.mat = new THREE.MeshBasicMaterial({ map: sc.tex, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }); sc.mat.userData.screenGlow = true }   // always over its cover glass
     sc.mat.color.setScalar(0.92 * sc.level); sc.meshes.forEach((m) => m.material = sc.mat)
   }
 }
@@ -512,31 +575,35 @@ let ludo = null
 function card(html) { const d = document.createElement("div"); d.style.cssText = "position:fixed;z-index:7;padding:16px 18px;border-radius:16px;background:rgba(18,20,26,.86);backdrop-filter:blur(14px);box-shadow:0 14px 40px rgba(0,0,0,.45);color:#f3f1ec;font:14px/1.45 system-ui"; d.innerHTML = html; document.body.appendChild(d); return d }
 let coaster = null, aarti = null, ghost = null
 function lever(x, y) {
-  if (ludo?.open) { if (ludo.isHost()) { ludo.stop(); toast("Ludo packed away") } else toast(`Ludo is on — ${nameOf(ludo.host)} can pack it away`); return }
+  if (ludo?.open) { shell?.open("ludo"); return }
   if (coaster?.busy) { if (coaster.rider) toast(`${coaster.rider === me.id ? "You are" : nameOf(coaster.rider) + " is"} riding — wait till the ride ends`); else { coaster.unbuild(); toast("The coaster packs away") } return }
   $("#chooser")?.remove()
   const c = card(`<div style="font-weight:700;margin-bottom:10px">What shall we play?</div>
     <button data-g="ludo" style="display:block;width:220px;margin:6px 0;padding:11px;border:0;border-radius:10px;background:#f3f1ec;color:#111;font:600 14px system-ui;cursor:pointer">🎲 Ludo — everyone together</button>
     <button data-g="coaster" style="display:block;width:220px;margin:6px 0;padding:11px;border:1px solid rgba(255,255,255,.2);border-radius:10px;background:transparent;color:#f3f1ec;font:600 14px system-ui;cursor:pointer">🎢 Roller coaster</button>`)
   c.id = "chooser"; c.style.left = Math.min(innerWidth - 270, x + 14) + "px"; c.style.top = Math.max(10, y - 130) + "px"
-  c.onclick = (e) => { const g = e.target.dataset?.g; if (!g) return; c.remove()
-    if (g === "ludo") { if (coaster?.busy) toast("Pack the coaster away first (pull the lever)"); else ludo?.start() }
-    else if (ludo?.open) toast("Quit Ludo first"); else coaster?.build() }
+  c.onclick = (e) => { const g = e.target.dataset?.g; if (!g) return; c.remove(); playGame(g) }
   setTimeout(() => addEventListener("pointerdown", function off(e) { if (!c.contains(e.target)) { c.remove(); removeEventListener("pointerdown", off) } }), 0)
+}
+function playGame(g) {
+  if (g === "aarti") { if (coaster?.riding) return toast("Get off the coaster first"); aarti?.enter({ eye: eye.clone(), yaw: lookYaw, pitch: lookPitch }); return }
+  if (g === "ludo") { if (ludo?.open) { glideTo(new THREE.Vector3(2.5, 1.05, 1.77)); return } if (coaster?.busy) return toast("Pack the coaster away first (pull the lever)"); ludo?.start(); glideTo(new THREE.Vector3(2.45, 1.05, 1.77)); lookYaw = -Math.PI / 2; lookPitch = -0.6; return }
+  if (g === "coaster") { if (ludo?.open) return toast("Quit Ludo first"); if (coaster?.built) { glideTo(new THREE.Vector3(2.3, 1.2, 1.4)); return toast("The coaster is built — tap Let's ride") } coaster?.build(); glideTo(new THREE.Vector3(1.6, 1.4, 1.2)); lookYaw = -2.1; lookPitch = -0.35 }
 }
 const ui = {
   asset(name) { return name },                                               // publish.sh adds version tags
   rideButton(p) {
     let b = $("#rideBtn")
     if (!p) { if (b) b.style.display = "none"; return }
-    if (!b) { b = document.createElement("button"); b.id = "rideBtn"; b.innerHTML = "🎢 Let's ride<br><span style='font-weight:500;font-size:11px;opacity:.75'>hold ↑ to go · Space to hop</span>"
+    if (!b) { b = document.createElement("button"); b.id = "rideBtn"; b.innerHTML = "🎢 Let's ride<br><span style='font-weight:500;font-size:11px;opacity:.75'>" + (TOUCH ? "tilt to lean · hold to go" : "hold ↑ to go · Space to hop") + "</span>"
       b.style.cssText = "position:fixed;z-index:6;transform:translate(-50%,-100%);padding:10px 16px;border:0;border-radius:16px;background:linear-gradient(135deg,#F98C1E,#E8532A);color:#fff;font:700 15px/1.25 system-ui;box-shadow:0 8px 26px rgba(232,83,42,.45);cursor:pointer"
-      b.onclick = (e) => { e.stopPropagation(); coaster?.enterRide({ eye: eye.clone(), yaw: lookYaw, pitch: lookPitch, fan }) }; document.body.appendChild(b) }
+      b.onclick = (e) => { e.stopPropagation(); if (TOUCH && localStorage.ir_rideGuide) askMotion(); coaster?.enterRide({ eye: eye.clone(), yaw: lookYaw, pitch: lookPitch, fan }) }; document.body.appendChild(b) }
     const v = p.clone().project(camera), off = v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1
     b.style.display = off ? "none" : "block"; b.style.left = (v.x + 1) / 2 * innerWidth + "px"; b.style.top = (1 - v.y) / 2 * innerHeight + "px"
   },
   ride(on, c) {
     for (const id of ["#stick", "#flyBtns", "#status"]) { const el = $(id); if (el) el.style.visibility = on ? "hidden" : "" }
+    shell?.hide(on)
     let h = $("#rideHud"); if (!h) { h = document.createElement("div"); h.id = "rideHud"; h.style.cssText = "position:fixed;z-index:6;left:calc(14px + env(safe-area-inset-left));top:calc(10px + env(safe-area-inset-top));padding:8px 12px;border-radius:12px;background:rgba(0,0,0,.45);color:#fff;font:600 13px system-ui;pointer-events:none"; document.body.appendChild(h) }
     let sc = $("#coinScore"); if (!sc) { sc = document.createElement("div"); sc.id = "coinScore"; sc.style.cssText = "position:fixed;z-index:6;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);padding:8px 16px;border-radius:20px;background:rgba(20,22,28,.6);backdrop-filter:blur(8px);color:#FFD69E;font:800 16px system-ui;pointer-events:none;transition:transform .15s"; document.body.appendChild(sc) }
     h.style.display = sc.style.display = on ? "block" : "none"; if (on) ui.coinScore(0, 0, c.coins.length)
@@ -559,10 +626,9 @@ const ui = {
   },
   aarti(on, a) {
     for (const id of ["#stick", "#flyBtns"]) { const el = $(id); if (el) el.style.visibility = on ? "hidden" : "" }
-    $("#aartiCtl")?.remove(); if (!on) return
-    const c = card(`<button data-a="music" style="padding:10px 14px;border:0;border-radius:12px;background:#E8A33A;color:#fff;font:700 14px system-ui;cursor:pointer">♪ Aarati music</button>
-      <button data-a="back" style="margin-left:8px;padding:10px 14px;border:1px solid rgba(255,255,255,.3);border-radius:12px;background:transparent;color:#fff;font:600 14px system-ui;cursor:pointer">✕ Back to the room${TOUCH ? "" : " (Esc)"}</button>`)
-    c.id = "aartiCtl"; c.style.left = "50%"; c.style.bottom = "calc(18px + env(safe-area-inset-bottom))"; c.style.transform = "translateX(-50%)"; c.style.padding = "10px"
+    shell?.hide(on); $("#aartiCtl")?.remove(); if (!on) return
+    const c = document.createElement("div"); c.className = "row"; c.innerHTML = `<button class="btn primary" data-a="music">♪ Aarati music</button><button class="btn" data-a="back">✕ Back to the room${TOUCH ? "" : " (Esc)"}</button>`
+    document.body.appendChild(c); c.id = "aartiCtl"; c.style.cssText = "position:fixed;z-index:7;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));padding:8px;border-radius:18px;background:rgba(18,20,26,.7);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12);margin:0"
     c.onclick = (e) => { const x = e.target.closest("button")?.dataset.a; if (x === "music") a.toggleMusic(); if (x === "back") a.leave() }
   },
   rollButton(show, colour = "#3BAA55") {
@@ -622,38 +688,130 @@ const ui = {
   },
 }
 
+// ---------------------------------------------------------------- coaster on a phone (owner 29 Nov: buttons were awful)
+// tilt the phone like a steering wheel to lean · touch and hold anywhere = go · swipe up = hop · two fingers = brake
+// (keep holding: roll back) · ✕ = off. First ride shows a guide; its "Let's go" asks iPhones for motion permission.
+let tiltOn = false, tiltZero = null, tiltSeen = 0
+function tiltAngle(e) {
+  const a = (screen.orientation?.angle ?? window.orientation ?? 0) % 360
+  if (a === 90) return e.beta; if (a === 270 || a === -90) return -e.beta; return e.gamma          // landscape: rolling the phone = beta
+}
+addEventListener("deviceorientation", (e) => {
+  if (e.beta == null || !coaster?.riding) return
+  tiltSeen = performance.now(); const t = tiltAngle(e); if (tiltZero == null) tiltZero = t
+  let d = t - tiltZero; if (d > 180) d -= 360; if (d < -180) d += 360
+  const dz = 5, full = 22, m = Math.abs(d) < dz ? 0 : Math.sign(d) * Math.min(1, (Math.abs(d) - dz) / (full - dz))
+  if (!tiltOn && TOUCH) { tiltOn = true; document.querySelectorAll("#rideBtns .lean").forEach((b) => b.remove()) }   // tilt arrived: steer by tilting
+  if (tiltOn) coaster.tilt = m
+})
+async function askMotion() {
+  try { if (typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission) return (await DeviceOrientationEvent.requestPermission()) === "granted" } catch { return false }
+  return true
+}
 function rideControls(on, c) {
-  $("#rideBtns")?.remove(); if (!on) return
+  $("#rideBtns")?.remove(); $("#rideTouch")?.remove(); $("#rideGuide")?.remove(); coaster && (coaster.tilt = null); tiltOn = false
+  if (!on) return
   const w = document.createElement("div"); w.id = "rideBtns"; document.body.appendChild(w)
   const mk = (label, css, down, up) => { const b = document.createElement("button"); b.textContent = label
-    b.style.cssText = "position:fixed;z-index:7;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:rgba(20,22,28,.5);color:#fff;font:800 14px system-ui;backdrop-filter:blur(8px);touch-action:none;-webkit-user-select:none;user-select:none;" + css
+    b.style.cssText = "position:fixed;z-index:9;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:rgba(20,22,28,.5);color:#fff;font:800 14px system-ui;backdrop-filter:blur(8px);touch-action:none;-webkit-user-select:none;user-select:none;" + css
     b.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); down() }; b.onpointerup = b.onpointercancel = () => up?.(); w.appendChild(b); return b }
-  const K = c.keys, SA = (side) => `calc(${side} + env(safe-area-inset-${side.startsWith("l") ? "left" : "right"}))`
-  if (TOUCH) {
-    mk("GO", `right:calc(24px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));width:84px;height:84px;background:rgba(249,140,30,.75);font-size:18px`, () => K.up = true, () => K.up = false)
-    mk("HOP", `right:calc(122px + env(safe-area-inset-right));bottom:calc(30px + env(safe-area-inset-bottom));width:60px;height:60px`, () => c.hop())
-    mk("BRAKE", `left:calc(24px + env(safe-area-inset-left));bottom:calc(24px + env(safe-area-inset-bottom));width:84px;height:84px;background:rgba(200,40,40,.55);font-size:13px`, () => K.down = true, () => K.down = false)
-    mk("◀", `left:calc(122px + env(safe-area-inset-left));bottom:calc(30px + env(safe-area-inset-bottom));width:60px;height:60px`, () => K.left = true, () => K.left = false)
-    mk("▶", `left:calc(192px + env(safe-area-inset-left));bottom:calc(30px + env(safe-area-inset-bottom));width:60px;height:60px`, () => K.right = true, () => K.right = false)
-  }
-  const x = mk("✕ Exit", `right:calc(14px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));width:auto;height:auto;padding:8px 12px;border-radius:16px;font-size:12px`, () => c.leaveRide())
+  const K = c.keys
+  mk("✕", `right:calc(14px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));width:44px;height:44px;font-size:16px`, () => c.leaveRide())
+  if (!TOUCH) return
+  // the whole screen is the pedal
+  const pad = document.createElement("div"); pad.id = "rideTouch"; pad.style.cssText = "position:fixed;inset:0;z-index:8;touch-action:none"; document.body.appendChild(pad)
+  const touches = new Map()
+  const sync = () => { const n = touches.size; K.down = n >= 2; K.up = n === 1; if (n) $("#rideGuide")?.remove() }
+  pad.onpointerdown = (e) => { pad.setPointerCapture(e.pointerId); touches.set(e.pointerId, { y: e.clientY, t: performance.now(), hop: false }); sync() }
+  pad.onpointermove = (e) => { const t = touches.get(e.pointerId); if (t && !t.hop && t.y - e.clientY > 45 && performance.now() - t.t < 400) { t.hop = true; c.hop() } }
+  pad.onpointerup = pad.onpointercancel = (e) => { touches.delete(e.pointerId); sync() }
+  // tilt steering; if the phone gives no tilt, small lean buttons instead
+  tiltZero = null; tiltOn = false; coaster.tilt = null
+  setTimeout(() => { if (coaster?.riding && performance.now() - tiltSeen > 1500) { tiltOn = false; coaster.tilt = null
+    mk("◀", `left:calc(18px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom));width:64px;height:64px`, () => K.left = true, () => K.left = false).classList.add("lean")
+    mk("▶", `right:calc(18px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));width:64px;height:64px`, () => K.right = true, () => K.right = false).classList.add("lean")
+    toast("Tilt isn't available — use ◀ ▶ to lean") } }, 2500)
+  if (!localStorage.ir_rideGuide) rideGuide()
+}
+function rideGuide() {
+  const g = document.createElement("div"); g.id = "rideGuide"
+  g.innerHTML = `<div class="sheet" style="opacity:1;transform:none;width:min(440px,88vw)"><h2>How to ride</h2>
+    <div class="tiltdemo"><div class="phone"><i></i></div></div>
+    <div class="help">
+      <div><span class="he">📱</span><b>Tilt</b><span>lean left / right into a coin lane</span></div>
+      <div><span class="he">👆</span><b>Hold</b><span>touch anywhere to go · let go to roll</span></div>
+      <div><span class="he">⬆️</span><b>Swipe up</b><span>hop for the high coins</span></div>
+      <div><span class="he">✌️</span><b>Two fingers</b><span>brake · keep holding to roll back</span></div></div>
+    <button class="btn primary wide" id="rgo">Let's go</button></div>`
+  g.style.cssText = "position:fixed;inset:0;z-index:12;display:grid;place-items:center;background:rgba(5,6,9,.45)"
+  document.body.appendChild(g)
+  g.querySelector("#rgo").onclick = async (e) => { e.stopPropagation(); localStorage.ir_rideGuide = "1"; await askMotion(); tiltZero = null; g.remove() }
 }
 
 // ---------------------------------------------------------------- multiplayer
 let net = null, me = null; const others = new Map()
-function start(self, code) {
+let shell = null, sayHello = () => {}
+const SLOT_LABEL = { frame1: "Photo — bottom", frame2: "Photo — left", frame3: "Photo — right", frame4: "Photo — top", monitor: "Monitor wallpaper", phone: "Phone wallpaper", outside: "View outside", side: "Side window view" }
+function thumbOf(slot) {
+  let im = wallPics[slot] ? wallPics[slot].group.children[0].material.map?.image : screens[slot] ? screens[slot].tex?.image : slotMeshes(slot)[0]?.material?.map?.image
+  if (!im || !(im.width || im.videoWidth)) return null
+  const c = document.createElement("canvas"); c.width = 248; c.height = 186; const g = c.getContext("2d"), w = im.width, h = im.height, sc = Math.max(248 / w, 186 / h)
+  try { g.drawImage(im, (248 - w * sc) / 2, (186 - h * sc) / 2, w * sc, h * sc) } catch { return null } return c
+}
+function shellApi(created) {
+  return {
+    get code() { return roomCode }, created, noHelp: Q.has("nohelp"), touch: TOUCH, canFullscreen: !!document.fullscreenEnabled && !IOS, toast,
+    me: () => me,
+    players: () => [{ id: me.id, name: me.name, kind: me.kind, colour: me.colour, me: true, fan, riding: !!coaster?.riding, aarti: !!aarti?.active, ludo: !!ludo?.seats?.some((x) => x?.id === me.id) },
+      ...[...others.entries()].map(([id, o]) => ({ id, name: o.name || nameOf(id), kind: o.kind, colour: o.colour, ...(o.pose || {}) }))],
+    goTo(id) { const o = others.get(id); if (!o?.pose) return toast("Can't find them right now"); const p = new THREE.Vector3(...o.pose.p), d = new THREE.Vector3(-Math.sin(o.pose.yaw), 0, -Math.cos(o.pose.yaw))
+      const to = p.clone().addScaledVector(d, 0.5); to.y = p.y + 0.05; if (!fan) setFan(true); glideTo(to); const v = p.clone().sub(to); lookYaw = Math.atan2(-v.x, -v.z); lookPitch = Math.asin(Math.max(-1, Math.min(1, v.y / v.length()))) },
+    games: () => ({ ludo: ludo?.open ? "on now" : "", coaster: coaster?.rider ? "someone's riding" : coaster?.built ? "built" : "", aarti: aarti?.lit ? "lit" : "" }),
+    play: playGame,
+    ludoState() { const L = ludo; if (!L?.open) return { open: false }; const seat = L.mySeat, hostHere = L.isHost() || others.has(L.host)
+      return { open: true, started: !!L.st, host: L.isHost(), seated: seat >= 0, colour: LUDO_COLOURS[seat], canEnd: L.isHost() || seat >= 0 || !hostHere } },
+    ludoEnd() { ludo?.end(ludo.isHost() || others.has(ludo.host)) },
+    ludoQuit() { ludo?.quit() },
+    mediaSlots: () => Object.keys(SLOTS).filter((k) => screens[k] || slotMeshes(k).length).map((k) => ({ slot: k, label: SLOT_LABEL[k] || k, custom: mediaCustom.has(k) })),
+    thumb: thumbOf,
+    changeMedia(slot) { pickSlot = slot; picker.click() },
+    addWallPicture() { for (let i = 1; i <= 16; i++) if (!wallPics["wall" + i] && !wallLayout["wall" + i]) { pickSlot = "wall" + i; picker.click(); return } toast("That's plenty of pictures — take one down first") },
+    wallPictures: () => Object.keys(wallPics).map((k) => ({ slot: k, label: "Wall picture " + k.slice(4) })),
+    takeDownWall(slot) { takeDown(slot); saveLayout(); fetch(MEDIA, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: roomCode, action: "delete", slot }) }).catch(() => {}); net?.send("act", { what: "wallpic", slot, remove: true }) },
+    async resetMedia(slot) {
+      try { await fetch(MEDIA, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: roomCode, action: "delete", slot }) }) } catch {}
+      resetMediaLocal(slot); net?.send("act", { what: "media", slot, reset: true }); toast("Back to the original")
+    },
+    settings: () => ({ sound: soundOn, hq: localStorage.ir_hq !== "0", scrollRev: scrollSign === 1, armed: !!ghost?.armed }),
+    toggle(id) {
+      if (id === "sound") { soundOn = !soundOn; localStorage.ir_sound = soundOn ? "1" : "0"; audioCtxs.forEach((c) => soundOn ? c.resume() : c.suspend()); return soundOn }
+      if (id === "hq") { const on = localStorage.ir_hq === "0"; localStorage.ir_hq = on ? "1" : "0"; renderer.setPixelRatio(Math.min(devicePixelRatio, on ? 2 : 1)); renderer.setSize(innerWidth, innerHeight); return on }
+      if (id === "scroll") { scrollSign = -scrollSign; localStorage.ir_scroll2 = scrollSign; return scrollSign === 1 }
+    },
+    prank() { ghost?.toggleArm(); toast(ghost?.armed ? "🤫 Armed — the next person to open the closet…" : "Prank disarmed") },
+    fullscreen: goLandscape,
+    leave() { try { net?.send("bye", {}) } catch {} location.href = location.pathname },
+    setCharacter(kind, colour) { me.kind = kind; me.colour = colour; localStorage.ir_kind = kind; localStorage.ir_colour = colour; sayHello(); toast("Character changed") },
+  }
+}
+function start(self, code, created = false) {
   me = self; roomCode = code; load(code)
+  history.replaceState(null, "", location.pathname + "?room=" + encodeURIComponent(code))     // the address bar = the invite link
+  shell = new Shell(shellApi(created)); window.__shell = shell; window.__wall = { startPlacing, hangPicture }; if (Q.get("dark")) setTimeout(() => setLights(false), 3000)
   const supa = CFG.supabaseUrl && CFG.supabaseKey && Q.get("net") !== "local"
   net = new Net({ mode: supa ? "supabase" : "local", room: code, me, url: CFG.supabaseUrl, key: CFG.supabaseKey })
-  const hello = () => net.send("hello", { name: me.name, colour: me.colour, kind: me.kind, state: shared })
+  const hello = sayHello = () => net.send("hello", { name: me.name, colour: me.colour, kind: me.kind, state: shared })
   net.on("open", hello)
   net.on("hello", (m) => {
     const isNew = !others.has(m.from); names.set(m.from, m.name)
-    if (isNew) { others.set(m.from, { orb: new Orb(scene, m), seen: performance.now() }); toast(`${m.name} joined`); hello()
+    const prev = others.get(m.from)
+    if (prev && (prev.kind !== m.kind || prev.colour !== m.colour || prev.name !== m.name)) {           // they changed character
+      prev.orb.dispose(); prev.orb = new Orb(scene, m); Object.assign(prev, { kind: m.kind, colour: m.colour, name: m.name }); if (prev.name !== m.name) toast(`${m.name} changed character`) }
+    if (isNew) { others.set(m.from, { orb: new Orb(scene, m), seen: performance.now(), kind: m.kind, colour: m.colour, name: m.name }); toast(`${m.name} joined`); hello()
       if (ludo?.open && ludo.isHost()) ludo.send("snap", { to: m.from, ...ludo.snapshot() }) }
-    if (m.state && isNew && others.size >= 1 && !started) { shared.closet = m.state.closet; shared.lights = m.state.lights }   // catch up with the room
+    if (m.state && isNew && others.size >= 1 && !started) { shared.closet = m.state.closet; closetAmt = m.state.closet ? 1 : 0; shared.lights = m.state.lights !== false }   // catch up with the room
   })
-  net.on("pose", (m) => { const o = others.get(m.from); if (o) { o.orb.setPose(m.p, m.yaw, m.pitch, !!m.riding || m.fan === false, !!m.riding); o.seen = performance.now() } })
+  net.on("pose", (m) => { const o = others.get(m.from); if (o) { o.pose = m; o.orb.setPose(m.p, m.yaw, m.pitch, !!m.riding || m.fan === false, !!m.riding); o.seen = performance.now() } })
   net.on("act", (m) => {
     const who = others.get(m.from)?.orb ? nameOf(m.from) : null
     if (m.what === "closet") setCloset(m.open, who)
@@ -663,11 +821,12 @@ function start(self, code) {
     if (m.what === "aarti") aarti?.onAct(m)
     if (m.what === "ghost") ghost?.onAct(m)
     if (m.what === "screen" && screens[m.slot]) wakeScreen(m.slot)
+    if (m.what === "wallpic") { if (m.remove) takeDown(m.slot); else { wallLayout[m.slot] = m.L; hangPicture(m.slot, m.url, m.L); if (who) toast(`${who} hung a picture`) } }
     if (m.what === "coaster") { coaster?.onAct(m); if (m.op === "best") toast(`${nameOf(m.from)} set a coin record: रु ${m.score}`) }
-    if (m.what === "media" && m.slot in SLOTS) { applyMedia(m.slot, m.url); if (who) toast(`${who} changed a photo`) }
+    if (m.what === "media" && m.slot in SLOTS) { if (m.reset) resetMediaLocal(m.slot); else applyMedia(m.slot, m.url); if (who) toast(`${who} ${m.reset ? "reset" : "changed"} a ${m.slot === "monitor" || m.slot === "phone" ? "wallpaper" : "photo"}`) }
   })
   net.on("bye", (m) => drop(m.from))
-  setInterval(() => net.send("pose", { p: (coaster?.riding ? camera.position : eye).toArray(), yaw, pitch, riding: !!coaster?.riding, fan }), 100)
+  setInterval(() => net.send("pose", { p: (coaster?.riding ? camera.position : eye).toArray(), yaw, pitch, riding: !!coaster?.riding, fan, aarti: !!aarti?.active, ludo: !!ludo?.seats?.some((x) => x?.id === me.id) }), 100)
   setInterval(() => { for (const [id, o] of others) if (performance.now() - o.seen > 30000) drop(id) }, 2000)
   setTimeout(() => started = true, 1500)
   status = () => `${code} · ${others.size + 1} here${net.mode === "local" ? " (this computer only)" : ""} · ${fan ? "flying" : "landed"} — ${TOUCH ? "left thumb moves · right thumb looks · two fingers turn / pinch · tap to go there" : "WASD or scroll to move · drag to look · click anywhere to go there · Space/Q up/down · F fan"}`

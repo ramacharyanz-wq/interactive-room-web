@@ -27,12 +27,29 @@ function tone(freqs, len, vol = 0.25, type = "sine", slide = 1) {
     for (const f of freqs) { const o = actx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * slide, t + len); o.connect(g); o.start(t); o.stop(t + len) }
   } catch {}
 }
+// the ride's own sound: wheels rolling on the rails (rumble rises with speed), chain-lift clacks
+const RIDE = {
+  start() { try { actx ||= new AudioContext(); actx.resume?.(); const a = actx, len = a.sampleRate * 2, b = a.createBuffer(1, len, a.sampleRate), d = b.getChannelData(0)
+      let lp = 0; for (let i = 0; i < len; i++) { lp += (Math.random() * 2 - 1 - lp) * 0.08; d[i] = lp * 3 }
+      const src = a.createBufferSource(); src.buffer = b; src.loop = true; const f = a.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 300; const g = a.createGain(); g.gain.value = 0
+      src.connect(f).connect(g).connect(a.destination); src.start(); this.n = { src, f, g } } catch {} },
+  set(speed, chain) { const n = this.n; if (!n) return; const k = Math.min(1, Math.abs(speed) / 1.1), t = actx.currentTime
+    n.g.gain.setTargetAtTime(0.05 + 0.5 * k, t, 0.08); n.f.frequency.setTargetAtTime(160 + 900 * k, t, 0.08)
+    if (chain && Math.abs(speed) > 0.02 && actx.currentTime - (this.lastClack || 0) > 0.11) { this.lastClack = actx.currentTime; tone([1800], 0.03, 0.08, "square", 0.5) } },
+  stop() { const n = this.n; if (!n) return; this.n = null; n.g.gain.setTargetAtTime(0, actx.currentTime, 0.15); setTimeout(() => { try { n.src.stop() } catch {} }, 800) },
+}
 const SND = {
   chime: (value, combo) => { const b = value >= 1000 ? 1320 : value >= 500 ? 1046 : 880; tone([b * (1 + combo * 0.06), b * 1.5 * (1 + combo * 0.06)], 0.35, 0.18, "triangle") },
   clink: () => tone([2600, 3900], 0.08, 0.06, "square"),
   whoosh: () => tone([300], 0.25, 0.05, "sawtooth", 1.8),
   thud: () => tone([110], 0.12, 0.2, "sine", 0.6),
-  build: () => tone([520 + Math.random() * 200], 0.05, 0.05, "triangle"),
+  // construction: each track piece lands with a metal clank + a bolt rattle; a low whir while it builds
+  clank: (soft = 1) => { const f = 380 + Math.random() * 260; tone([f, f * 2.76, f * 5.4], 0.22, 0.12 * soft, "triangle", 0.97)
+    setTimeout(() => tone([2400 + Math.random() * 900], 0.04, 0.05 * soft, "square", 0.8), 60); setTimeout(() => tone([2900 + Math.random() * 700], 0.03, 0.04 * soft, "square", 0.8), 110) },
+  whir: null,
+  startWhir() { try { actx ||= new AudioContext(); const t = actx.currentTime, o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain(); o.type = "sawtooth"; o.frequency.value = 62; o2.type = "triangle"; o2.frequency.value = 124.5
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.045, t + 0.4); const f = actx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 500; o.connect(f); o2.connect(f); f.connect(g).connect(actx.destination); o.start(); o2.start(); this.whir = { o, o2, g } } catch {} },
+  stopWhir() { const w = this.whir; if (!w) return; this.whir = null; w.g.gain.setTargetAtTime(0, actx.currentTime, 0.2); setTimeout(() => { try { w.o.stop(); w.o2.stop() } catch {} }, 900) },
 }
 
 // ---------------------------------------------------------------- the owner's coins (CoinArt.swift → canvas + three)
@@ -108,7 +125,7 @@ export class Coaster {
     this.load()
   }
   async load() {
-    const [j, set] = await Promise.all([fetch(this.ui.asset("coaster.json?v=20261129211545")).then((r) => r.json()), fetch(this.ui.asset("coin_set.json?v=20261129211545")).then((r) => r.json())])
+    const [j, set] = await Promise.all([fetch(this.ui.asset("coaster.json?v=20261129220448")).then((r) => r.json()), fetch(this.ui.asset("coin_set.json?v=20261129220448")).then((r) => r.json())])
     const P = { p: j.p.map(V), t: smoothLoop(j.t.map(V), 4).map((v) => v.normalize()), ds: j.ds, length: j.length, g: j.g, eye: j.eye, stopS: j.stop_s ?? 0.16, zone: j.zone.map((z) => ZONES[z] || 0) }
     P.u = smoothLoop(j.u.map(V), 8).map((u, i) => u.addScaledVector(P.t[i], -u.dot(P.t[i])).normalize())
     this.path = P
@@ -206,14 +223,14 @@ export class Coaster {
       const a = reverse ? 1 - smooth(x) : x <= 0 ? 0 : x >= 1 ? 1 : easeOutBack(x)
       if (x < 1) done = false
       const sc = Math.max(0.001, a), b = this.chunkBase[k]
-      if (!reverse && x > 0 && !c.visible) SND.build()
+      if (x > 0 && !c.userData.sounded) { c.userData.sounded = true; SND.clank(reverse ? 0.6 : 1) }
       c.visible = a > 0.002; c.scale.setScalar(sc)
       c.position.copy(b.pivot).addScaledVector(b.pos.clone().sub(b.pivot), sc); c.position.y += (1 - Math.min(1, Math.max(0, reverse ? 1 - x : x))) * 0.05
     })
     return done
   }
-  build(remote = false) { if (!this.ready || this.phase !== "idle") return; this.phase = "building"; this.phaseT = 0; if (!remote) this.net?.send("act", { what: "coaster", op: "build" }) }
-  unbuild(remote = false) { if (this.phase !== "ready" || this.rider) return; this.phase = "unbuilding"; this.phaseT = 0; this.ui.rideButton(null); if (!remote) this.net?.send("act", { what: "coaster", op: "unbuild" }) }
+  build(remote = false) { if (!this.ready || this.phase !== "idle") return; this.phase = "building"; this.phaseT = 0; this.chunks.forEach((c) => c.userData.sounded = false); SND.startWhir(); if (!remote) this.net?.send("act", { what: "coaster", op: "build" }) }
+  unbuild(remote = false) { if (this.phase !== "ready" || this.rider) return; this.phase = "unbuilding"; this.phaseT = 0; this.chunks.forEach((c) => c.userData.sounded = false); SND.startWhir(); this.ui.rideButton(null); if (!remote) this.net?.send("act", { what: "coaster", op: "unbuild" }) }
   get busy() { return this.phase !== "idle" }
 
   // ---------------- multiplayer
@@ -237,13 +254,13 @@ export class Coaster {
     this.saved = view; this.rider = this.me.id; this.net?.send("act", { what: "coaster", op: "ride" })
     Object.assign(this.st, { s: this.path.stopS, v: 0, throttle: 0, travelled: 0, lapArmed: false, stopped: true, lean: 0, jh: 0, jv: 0, score: 0, combo: 0, brake: 0, rev: 0, reversing: false })
     this.resetCoins(); this.board.set(0, 0, this.coins.length); this.ui.ride(true, this); this.ui.rideButton(null)
-    this.flyFrom = { p: this.camera.position.clone(), q: this.camera.quaternion.clone() }; this.phase = "flyingIn"; this.phaseT = 0
+    this.flyFrom = { p: this.camera.position.clone(), q: this.camera.quaternion.clone() }; this.phase = "flyingIn"; this.phaseT = 0; RIDE.start()
     if (this.bail) this.bail.visible = false; this.aim.visible = true
   }
   leaveRide() {
     if (Q_DEBUG) console.log("leaveRide", new Error().stack.split("\n").slice(1, 4).join(" | "))
     if (!this.riding) return
-    this.phase = "ready"; this.rider = null; this.net?.send("act", { what: "coaster", op: "off" })
+    this.phase = "ready"; this.rider = null; RIDE.stop(); this.net?.send("act", { what: "coaster", op: "off" })
     Object.assign(this.keys, { up: false, down: false, left: false, right: false }); this.st.s = this.path.stopS; this.st.v = 0; this.placeCar()
     if (this.bail) this.bail.visible = true; this.aim.visible = false; this.camera.fov = 60; this.camera.updateProjectionMatrix()
     this.ui.ride(false, this); return this.saved
@@ -289,7 +306,8 @@ export class Coaster {
     if (sm.zone === 3 && st.v > 0.45) st.v = Math.max(0.45, st.v - 1.6 * h)                                           // trim brakes
     if (sm.zone === 2 && st.v > 0.22) st.v = Math.max(0.22, st.v - 1.2 * h)                                           // brake run
     if (sm.zone === 1) { const d = P.stopS - st.s; if (st.lapArmed && st.v > 0 && d >= 0 && d < 0.5) { st.v = Math.min(st.v, Math.sqrt(2 * 0.9 * d) + 0.004); if (d < 0.002) { st.v = 0; st.s = P.stopS; st.lapArmed = false; st.stopped = true; st.travelled = 0; this.lapDone() } } }
-    st.lean += ((K.right ? 1 : 0) - (K.left ? 1 : 0) - st.lean) * Math.min(1, h * 9)
+    const leanTo = this.tilt != null ? this.tilt : (K.right ? 1 : 0) - (K.left ? 1 : 0)        // phone tilt steers (−1…1)
+    st.lean += (leanTo - st.lean) * Math.min(1, h * 9)
     if (st.jh > 0 || st.jv > 0) { st.jv -= 1.6 * h; st.jh = Math.max(0, st.jh + st.jv * h); if (st.jh === 0) st.jv = 0 }
     st.s = this.wrap(st.s + st.v * h); st.travelled += Math.abs(st.v) * h
     if (Math.abs(st.v) > 0.001) for (const v of this.reach()) this.caught(v)
@@ -339,8 +357,8 @@ export class Coaster {
       else if (c.state === 3) { c.t += dt; c.e.position.y -= dt * dt * 60 * c.t; c.e.rotateZ(dt * 8); if (c.t > 0.8) { c.e.visible = false; c.state = 4 } }
     }
     switch (this.phase) {
-      case "building": this.setLever(smooth(this.phaseT / 0.25)); if (this.animateBuild(this.phaseT - 0.3, false)) { if (this.car) this.car.visible = true; this.st.s = this.path.stopS; this.placeCar(); this.phase = "ready"; this.built = true; this.coinRoot.visible = true; this.board.root.visible = true } break
-      case "unbuilding": if (this.car) this.car.visible = false; this.coinRoot.visible = false; this.board.root.visible = false; if (this.animateBuild(this.phaseT, true)) this.hideAll(); break
+      case "building": this.setLever(smooth(this.phaseT / 0.25)); if (this.animateBuild(this.phaseT - 0.3, false)) { SND.stopWhir(); SND.clank(1.3); if (this.car) this.car.visible = true; this.st.s = this.path.stopS; this.placeCar(); this.phase = "ready"; this.built = true; this.coinRoot.visible = true; this.board.root.visible = true } break
+      case "unbuilding": if (this.car) this.car.visible = false; this.coinRoot.visible = false; this.board.root.visible = false; if (this.animateBuild(this.phaseT, true)) { SND.stopWhir(); this.hideAll() } break
       case "flyingIn": {
         const k = smooth(this.phaseT / 1.4), e = this.eyePose()
         this.camera.near = 0.002; this.camera.fov = 60 + 14 * k; this.camera.updateProjectionMatrix()
@@ -359,6 +377,7 @@ export class Coaster {
         const lined = this.linedUp(); this.aim.material.color.set(lined ? 0xffcc40 : 0xffffff); this.aim.scale.setScalar(lined ? 1 + 0.08 * Math.sin(t * 14) : 1)
         if (st.jh > 0.001 && !this.wasAir) SND.whoosh(); if (st.jh <= 0.001 && this.wasAir) SND.thud(); this.wasAir = st.jh > 0.001
         this.ui.rideHud(st, Math.round(Math.abs(st.v) * 17 * 3.6))
+        RIDE.set(st.stopped ? 0 : st.v, this.sample(st.s).zone === 4)
         if (t - (this.lastSend || 0) > 0.1) { this.lastSend = t; this.net?.send("act", { what: "coaster", op: "pos", s: st.s, lean: st.lean, jh: st.jh }) }
         return true
       }

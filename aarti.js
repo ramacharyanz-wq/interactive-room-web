@@ -33,8 +33,35 @@ export class Aarti {
     this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(hc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }))
     this.halo.scale.setScalar(0.12); this.halo.position.y = 0.011; this.flame.add(this.halo)
     this.lamp = new THREE.PointLight(0xff9e4d, 0, 1.4, 1.6); this.lamp.position.y = 0.02; this.flame.add(this.lamp)
+    this.makeLever()
     this.ready = true
   }
+  // the AARATI lever (owner 29 Nov: "make the do aarati button a lever too"): a little brass lever on a carved plinth,
+  // standing on the shelf among the malas, its saffron jewel breathing — pull it to do aarati; it flips back when you leave
+  makeLever() {
+    const down = new THREE.Raycaster(this.home.clone().add(new THREE.Vector3(0, 0.05, 0)), new THREE.Vector3(0, -1, 0), 0, 0.6)
+    const hit = down.intersectObject(this.room, true).find((h) => h.object.visible)
+    const base = this.home.clone(); base.y = hit ? hit.point.y : this.home.y - 0.04
+    const brass = new THREE.MeshStandardMaterial({ color: 0xc9a35b, metalness: 0.85, roughness: 0.3 })
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6b3f1f, roughness: 0.7 })
+    const g = new THREE.Group(); g.name = "AartiLever"; g.position.copy(base)
+    const face = new THREE.Vector3(-0.78, 0, -0.62); g.rotation.y = Math.atan2(face.x, face.z)        // faces into the room
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.034), wood); plinth.position.y = 0.006; g.add(plinth)
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.003, 0.026), brass); plate.position.y = 0.0135; g.add(plate)
+    const pivot = new THREE.Group(); pivot.position.set(0, 0.016, 0); g.add(pivot)
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0016, 0.0019, 0.034, 12), brass); rod.position.y = 0.017; pivot.add(rod)
+    this.jewel = new THREE.Mesh(new THREE.SphereGeometry(0.0048, 20, 14), new THREE.MeshStandardMaterial({ color: 0xff8a1e, emissive: 0xff6a00, emissiveIntensity: 0.6, roughness: 0.3 }))
+    this.jewel.position.y = 0.036; pivot.add(this.jewel)
+    // a hand-lettered label on the plinth front
+    const c = document.createElement("canvas"); c.width = 256; c.height = 64; const x = c.getContext("2d"); x.fillStyle = "#f3d9a0"; x.font = "700 40px Caveat, cursive"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("aarati", 128, 34)
+    const lbl = new THREE.Mesh(new THREE.PlaneGeometry(0.044, 0.011), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true }))
+    lbl.position.set(0, 0.006, 0.0171); g.add(lbl)
+    // a generous invisible handle so it's easy to tap on a phone
+    const grab = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.06), new THREE.MeshBasicMaterial({ visible: false })); grab.position.y = 0.03; g.add(grab)
+    g.scale.setScalar(1.5); this.pivot = pivot; this.lever = g; this.leverK = 0; this.scene.add(g)
+    pivot.rotation.x = -0.45
+  }
+  hitLever(ray) { return !!this.lever && ray.intersectObject(this.lever, true).length > 0 }
   get active() { return this.phase !== "idle" }
   pose() {
     const target = this.wick.clone().add(new THREE.Vector3(0.02, 0.025, 0.02)), away = new THREE.Vector3(-0.78, 0, -0.62).normalize()
@@ -81,8 +108,9 @@ export class Aarti {
     const n = performance.now() / 1000, fl = 1 + 0.06 * Math.sin(n * 17) + 0.04 * Math.sin(n * 29 + 1) + 0.03 * Math.sin(n * 7.3)
     this.body.scale.set(this.k * (1 - (fl - 1) * 0.5), this.k * fl, this.k * (1 - (fl - 1) * 0.5)); this.body.rotation.z = Math.sin(n * 3.1) * 0.06
     this.halo.material.opacity = this.k * (0.85 + 0.15 * Math.sin(n * 13)); this.lamp.intensity = this.k * 0.9 * fl
-    if (this.phase === "idle") { this.ui.aartiButton(this.home); return false }
-    this.ui.aartiButton(null)
+    this.leverK += ((this.phase === "idle" ? 0 : 1) - this.leverK) * Math.min(1, dt * 8)
+    if (this.pivot) { this.pivot.rotation.x = -0.45 + 0.9 * this.leverK; this.jewel.material.emissiveIntensity = this.phase === "idle" ? 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(n * 2.6)) : 1.4 }
+    if (this.phase === "idle") return false
     const P = this.pose()
     if (this.phase === "in") {
       const k = smooth(this.t / 1.6); this.camera.position.lerpVectors(this.from.p, P.p, k); this.camera.quaternion.slerpQuaternions(this.from.q, P.q, k)

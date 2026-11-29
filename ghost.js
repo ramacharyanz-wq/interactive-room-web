@@ -5,7 +5,7 @@
 // a horror drone) — then all of a sudden the ghost is IN THEIR FACE, wherever they're looking, screaming, for 5 s. It
 // whips back into the closet, the sound fades, the lights come back, the door shuts itself, and the prank disarms.
 // The ghost is the owner's picture cut out with real depth (ghost/ghost_c, _h, _m, eyes.txt from Blender/make_ghost.py).
-// Sounds are synthesised here (the owner's scream file is not published).
+// Sounds: the owner's scream + build-up files (owner 29 Nov: "use the horror sound we kept"); synthesised fallback.
 import * as THREE from "three"
 
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t) }
@@ -15,9 +15,16 @@ const S = 1.45                                             // the picture's widt
 let ctx = null
 const AC = () => (ctx ||= new AudioContext())
 function noiseBuf(sec) { const a = AC(), b = a.createBuffer(1, a.sampleRate * sec, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b }
+// the owner's own sounds (ghost/scare_bed.m4a: the 12 s creepy build-up for the dark; ghost/scare.m4a: the 2:18 scream
+// at full volume + its tail) — the synthesised ones below are only a fallback if the files can't load
+const FILES = { bed: null, scream: null }, RAW = {}
+async function preload(base) { for (const k of ["bed", "scream"]) { try { RAW[k] = await (await fetch(base + (k === "bed" ? "scare_bed.m4a" : "scare.m4a"))).arrayBuffer() } catch {} } }
+async function decode() { const a = AC(); try { await a.resume() } catch {} for (const k of ["bed", "scream"]) if (!FILES[k] && RAW[k]) { try { FILES[k] = await a.decodeAudioData(RAW[k].slice(0)) } catch {} } }
+function playFile(k, vol) { const a = AC(), b = FILES[k]; if (!b) return null; const src = a.createBufferSource(), g = a.createGain(); src.buffer = b; g.gain.value = vol; src.connect(g).connect(a.destination); src.start(); return { out: g, nodes: [src] } }
 const SND = {
   bed: null,
-  startBed() {                                             // a dissonant drone + heartbeat + whispering air
+  startBed() { const f = playFile("bed", 0.8); if (f) { this.bed = { ...f, hb: 0 }; return } this.synthBed() },
+  synthBed() {                                             // a dissonant drone + heartbeat + whispering air
     try {
       const a = AC(), t = a.currentTime, out = a.createGain(); out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(0.35, t + 1.2); out.connect(a.destination)
       const nodes = []
@@ -29,7 +36,8 @@ const SND = {
   },
   stopBed(fade = 0.6) { const b = this.bed; if (!b) return; this.bed = null; clearInterval(b.hb); const a = AC(); b.out.gain.cancelScheduledValues(a.currentTime); b.out.gain.linearRampToValueAtTime(0, a.currentTime + fade); setTimeout(() => b.nodes.forEach((n) => { try { n.stop() } catch {} }), fade * 1000 + 100) },
   scream: null,
-  startScream() {                                          // layered, pitch-falling, distorted shriek + rasp + rumble, full volume
+  startScream() { const f = playFile("scream", 1.0); if (f) { this.scream = f; return } this.synthScream() },
+  synthScream() {                                          // layered, pitch-falling, distorted shriek + rasp + rumble, full volume
     try {
       const a = AC(), t = a.currentTime, out = a.createGain(); out.gain.value = 1.0; const ws = a.createWaveShaper(), curve = new Float32Array(1024)
       for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 2.6) * 0.9 } ws.curve = curve; ws.connect(out).connect(a.destination)
@@ -61,7 +69,7 @@ export class Ghost {
     this.build().catch((e) => console.warn("ghost", e))
   }
   async build() {
-    const base = this.ui.asset("ghost/")
+    const base = this.ui.asset("ghost/"); preload(base)
     const [cImg, hImg, mImg, eyesTxt] = await Promise.all([loadImage(base + "ghost_c.png"), loadImage(base + "ghost_h.png"), loadImage(base + "ghost_m.png"), fetch(base + "eyes.txt").then((r) => r.text())])
     const H = pixels(hImg), M = pixels(mImg), samp = (P, u, v) => { const x = Math.min(P.w - 1, Math.max(0, Math.floor(u * P.w))), y = Math.min(P.h - 1, Math.max(0, Math.floor(v * P.h))); return P.d[(y * P.w + x) * 4] / 255 }
     const N = 160, depth = 0.16, pos = [], uv = [], inside = [], idx = []
@@ -99,6 +107,7 @@ export class Ghost {
   }
   // ---------------- the scare
   start() {
+    decode()                                                               // this click unlocks audio on phones; decode now
     this.phase = "jerk"; this.pt = 0; this.hooks.setCloset(true, 0.55); SND.whoosh()
     this.armed = false; this.dot.style.display = "none"; this.net?.send("act", { what: "ghost", op: "disarm" })
   }

@@ -226,7 +226,17 @@ export class Ludo {
   send(op, body = {}) { this.net?.send("act", { what: "ludo", op, ...body }) }
   start() { this.host = this.me.id; this.seats = [null, null, null, null]; this.st = null; this.setOpen(true); this.send("open", { host: this.host }); this.ui.ludoPanel(this) }
   stop() { if (this.isHost()) this.send("close"); this.setOpen(false); this.ui.rollButton(false) }
-  setOpen(on) { this.open = on; if (on) this.root.visible = true; if (this.wall) this.wall.visible = on; if (!on) { this.ui.ludoPanel(null); this.ui.banner("") } }
+  // construction sounds: desk things scrape aside, the board lands with a wooden thud, the pawns click into their yards
+  setupSounds(open) {
+    try { actx ||= new AudioContext(); const a = actx, t = a.currentTime, len = a.sampleRate * 0.9, b = a.createBuffer(1, len, a.sampleRate), d = b.getChannelData(0)
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len)
+      const n = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); n.buffer = b; f.type = "bandpass"; f.frequency.value = 900; f.Q.value = 0.7; g.gain.value = 0.10
+      n.connect(f).connect(g).connect(a.destination); n.start(t + (open ? 0 : 0.9)) } catch {}
+    const thud = () => { tock(150, 0.25, 0.5); tock(95, 0.3, 0.35) }
+    if (open) { setTimeout(thud, 650); for (let i = 0; i < 16; i++) setTimeout(() => tock(560 + Math.random() * 160, 0.06, 0.22), 950 + i * 55) }
+    else { for (let i = 0; i < 16; i++) setTimeout(() => tock(520 + Math.random() * 160, 0.05, 0.18), i * 45); setTimeout(thud, 800) }
+  }
+  setOpen(on) { if (on !== this.open) this.setupSounds(on); this.open = on; if (on) this.root.visible = true; if (this.wall) this.wall.visible = on; if (!on) { this.ui.ludoPanel(null); this.ui.banner("") } }
   snapshot() { return { host: this.host, seats: this.seats, st: this.st } }
   onAct(m) {
     if (m.op === "open") { this.host = m.host; this.seats = [null, null, null, null]; this.st = null; this.setOpen(true); this.ui.ludoPanel(this); this.toast(`${this.nameOf(m.from)} opened Ludo`) }
@@ -236,11 +246,19 @@ export class Ludo {
     if (m.op === "state") { if (!this.open) { this.host = m.from; this.setOpen(true) } this.receive(m) }
     if (!this.isHost()) return
     if (m.op === "want" && this.open) this.send("snap", { to: m.from, ...this.snapshot() })
+    if (m.op === "end" && this.open) { this.toast(`${this.nameOf(m.from)} ended the game`); this.stop() }
+    if (m.op === "quit" && this.open) { this.seats = this.seats.map((x) => (x?.id === m.from ? null : x)); this.send("seats", { seats: this.seats }); if (!this.st) this.ui.ludoPanel(this)
+      else if (this.st.phase !== "over" && !this.seats[this.st.current]) { clearTimeout(this.timer); this.turn() } }
     // the referee handles requests from players
     if (m.op === "sit" && this.st === null) { if (m.seat === -1) this.seats = this.seats.map((x) => (x?.id === m.from ? null : x)); else if (!this.seats[m.seat]) { this.seats = this.seats.map((x) => (x?.id === m.from ? null : x)); this.seats[m.seat] = { id: m.from, name: this.nameOf(m.from) } } this.send("seats", { seats: this.seats }); this.ui.ludoPanel(this) }
     if (m.op === "rollReq" && this.st && this.st.phase === "roll" && this.seats[this.st.current]?.id === m.from) this.doRoll()
     if (m.op === "pick" && this.st && this.st.phase === "pick" && this.seats[this.st.current]?.id === m.from) this.doMove(m.pawn)
   }
+  get mySeat() { return this.seats.findIndex((x) => x?.id === this.me.id) }
+  /** end the game for everyone: the referee does it; anyone else asks the referee (or does it if the referee has gone) */
+  end(hostHere = true) { if (!this.open) return; if (this.isHost() || !hostHere) { this.send("close"); this.setOpen(false); this.ui.rollButton(false); this.toast("Ludo ended") } else this.send("end") }
+  /** leave my seat: the computer plays my colour from here */
+  quit() { if (this.mySeat < 0) return; if (this.isHost()) this.onAct({ op: "quit", from: this.me.id }); else this.send("quit"); this.ui.rollButton(false); this.toast("You left the game — the computer plays your colour") }
   sit(seat) { if (this.isHost()) this.onAct({ op: "sit", seat, from: this.me.id }); else this.send("sit", { seat }) }
   begin() {                                                          // referee: everyone seated → play (empty colours = computer)
     this.st = newState(); this.ui.ludoPanel(null); this.publish({ ev: "start" }); this.turn()
