@@ -4,24 +4,24 @@ import * as THREE from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js"
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js"
-import { Net, makeId } from "./net.js?v=20261129220448"
+import { Net, makeId } from "./net.js?v=20261129221424"
 import { computeBoundsTree, acceleratedRaycast } from "three-mesh-bvh"
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast   // fast hit tests
-import { Orb, COLOURS } from "./orb.js?v=20261129220448"
-import { KINDS } from "./crew.js?v=20261129220448"
-import { lobby, cleanCode } from "./lobby.js?v=20261129220448"
-import { Shell } from "./shell.js?v=20261129220448"
-import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261129220448"
-import { Coaster } from "./coaster.js?v=20261129220448"
-import { Aarti } from "./aarti.js?v=20261129220448"
-import { Ghost } from "./ghost.js?v=20261129220448"
+import { Orb, COLOURS } from "./orb.js?v=20261129221424"
+import { KINDS } from "./crew.js?v=20261129221424"
+import { lobby, cleanCode } from "./lobby.js?v=20261129221424"
+import { Shell } from "./shell.js?v=20261129221424"
+import { Ludo, LUDO_COLOURS, LUDO_STAIN } from "./ludo.js?v=20261129221424"
+import { Coaster } from "./coaster.js?v=20261129221424"
+import { Aarti } from "./aarti.js?v=20261129221424"
+import { Ghost } from "./ghost.js?v=20261129221424"
 
 const Q = new URLSearchParams(location.search)
 const CFG = window.ROOM_CONFIG || {}                       // config.js (optional): { roomUrl, supabaseUrl, supabaseKey }
 const PHONE = matchMedia("(pointer: coarse)").matches
 // public room (no personal photos); phones get the light copy (images ≤ 1024 px) — the full one needs ~590 MB of
 // graphics memory and phone browsers give up (black screen)
-const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261129220448" : "room.glb?v=20261129220448")
+const ROOM_URL = Q.get("glb") || CFG.roomUrl || (PHONE ? "room_mobile.glb?v=20261129221424" : "room.glb?v=20261129221424")
 const EYE = 1.55, BOUNDS = { x: [0.2, 2.9], z: [0.2, 3.16] }   // the real room: 3.10 x 3.36 m (same limits as the Mac app)
 const $ = (s) => document.querySelector(s)
 
@@ -55,7 +55,7 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b9eeb)
 // three soft daylight fills, in the Mac's proportions (5200 : 650 : 1100 : 600). Baked walls / ceiling / carpet are
 // shown exactly as rendered in Blender and are not lit again.
 const pmrem = new THREE.PMREMGenerator(renderer)
-new RGBELoader().load("sky_1k.hdr?v=20261129220448", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
+new RGBELoader().load("sky_1k.hdr?v=20261129221424", (hdr) => { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose() })
 scene.environmentIntensity = 1.1
 const LUX = 1.6 / 5200
 const sunLights = []
@@ -191,8 +191,22 @@ function offerWallPic(slot, x, y) {
     if (a === "rm") { takeDown(slot); saveLayout(); fetch(MEDIA, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: roomCode, action: "delete", slot }) }).catch(() => {}); net?.send("act", { what: "wallpic", slot, remove: true }); toast("Taken down") } }
 }
 // fit the chosen picture to the shape of the frame / window it goes into (cover-crop), at most 2048 px, as WebP
+// any photo → something we can draw: normal images directly; iPhone HEIC / HEIF converted to JPEG on the device
+// (Safari reads HEIC itself; elsewhere the converter loads only when a HEIC is picked)
+const isHeic = (f) => /hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name || "")
+async function decodePicture(file) {
+  try { return await createImageBitmap(file) } catch {}
+  try { const u = URL.createObjectURL(file), im = new Image(); im.src = u; await im.decode(); URL.revokeObjectURL(u); return im } catch {}
+  if (isHeic(file)) {
+    toast("Converting your iPhone photo…")
+    const { default: heic2any } = await import("https://cdn.jsdelivr.net/npm/heic2any@0.0.4/+esm")
+    let out = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 }); if (Array.isArray(out)) out = out[0]
+    return await createImageBitmap(out)
+  }
+  throw new Error("That file isn't a photo we can read — try a JPG, PNG or HEIC")
+}
 async function fitPicture(file, slot) {
-  const img = await createImageBitmap(file)
+  const img = await decodePicture(file)
   const cur = /^wall/.test(slot) ? null : slotMeshes(slot)[0]?.material?.map?.image
   const aspect = cur && cur.width ? cur.width / cur.height : img.width / img.height
   let w = Math.min(2048, img.width), h = Math.round(w / aspect); if (h > 2048) { h = 2048; w = Math.round(h * aspect) }
@@ -201,7 +215,7 @@ async function fitPicture(file, slot) {
   c.getContext("2d").drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
   return await new Promise((res) => c.toBlob(res, "image/webp", 0.86))
 }
-const picker = Object.assign(document.createElement("input"), { type: "file", accept: "image/*" }); picker.style.display = "none"; document.body.appendChild(picker)
+const picker = Object.assign(document.createElement("input"), { type: "file", accept: "image/*,.heic,.heif" }); picker.style.display = "none"; document.body.appendChild(picker)
 let pickSlot = null
 picker.onchange = async () => {
   const file = picker.files[0]; picker.value = ""; if (!file || !pickSlot) return
@@ -797,7 +811,7 @@ function shellApi(created) {
 function start(self, code, created = false) {
   me = self; roomCode = code; load(code)
   history.replaceState(null, "", location.pathname + "?room=" + encodeURIComponent(code))     // the address bar = the invite link
-  shell = new Shell(shellApi(created)); window.__shell = shell; window.__wall = { startPlacing, hangPicture }; if (Q.get("dark")) setTimeout(() => setLights(false), 3000)
+  shell = new Shell(shellApi(created)); window.__shell = shell; window.__decode = decodePicture; window.__wall = { startPlacing, hangPicture }; if (Q.get("dark")) setTimeout(() => setLights(false), 3000)
   const supa = CFG.supabaseUrl && CFG.supabaseKey && Q.get("net") !== "local"
   net = new Net({ mode: supa ? "supabase" : "local", room: code, me, url: CFG.supabaseUrl, key: CFG.supabaseKey })
   const hello = sayHello = () => net.send("hello", { name: me.name, colour: me.colour, kind: me.kind, state: shared })

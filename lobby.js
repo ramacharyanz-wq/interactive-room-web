@@ -3,8 +3,8 @@
 // Right / below: your name, then Create a room (a code is made for you; you invite friends with a link) or Join with a
 // code. An invite link (?room=CODE) skips straight to "You're invited". Also used in-room to change character.
 import * as THREE from "three"
-import { makeCharacter, CAST } from "./crew.js?v=20261129220448"
-import { COLOURS } from "./orb.js?v=20261129220448"
+import { makeCharacter, CAST } from "./crew.js?v=20261129221424"
+import { COLOURS } from "./orb.js?v=20261129221424"
 
 const ANIMALS = ["TIGER", "YAK", "RHINO", "EAGLE", "FOX", "WOLF", "LEOPARD", "RAVEN", "COBRA", "PANDA"]
 export const newCode = () => ANIMALS[Math.floor(Math.random() * ANIMALS.length)] + "-" + String(Math.floor(1000 + Math.random() * 9000))
@@ -30,10 +30,16 @@ export class Preview {
     const loop = (now) => { if (this.dead) return; this.frame(now / 1000); this.raf = requestAnimationFrame(loop) }; this.raf = requestAnimationFrame(loop)
   }
   fit() { const w = this.canvas.clientWidth || 300, h = this.canvas.clientHeight || 300; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix()
-    const d = 0.34 / Math.min(1, this.cam.aspect * 1.1); this.cam.position.set(0, 0.03, -d); this.cam.lookAt(0, 0.008, 0) }
+    const d = 0.34 / Math.min(1, this.cam.aspect * 1.1); this.cam.position.set(0, 0.03, -d); this.cam.lookAt(0, 0.008, 0)
+    if (this.char && this.last$) this.show(...this.last$) }
   show(kind, colour, name) {
+    this.last$ = [kind, colour, name]
     if (this.char) this.scene.remove(this.char.group)
     this.char = makeCharacter(kind, colour, name || " "); this.char.tag.visible = !!name; this.scene.add(this.char.group); this.pop = 0
+    // the name tag must fit inside the preview: just above the pinwheel, never wider than the stage (long names shrink)
+    const t = this.char.tag, half = Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)) * Math.abs(this.cam.position.z)
+    const maxW = half * this.cam.aspect * 1.6, maxH = half * 0.16
+    const k = Math.min(1, maxW / t.scale.x, maxH / t.scale.y); t.scale.multiplyScalar(k); t.position.y = Math.min(0.068, 0.008 + half - t.scale.y * 0.75)
   }
   frame(t) {
     const dt = Math.min(0.05, t - (this.last || t)); this.last = t; if (!this.char) return
@@ -83,7 +89,7 @@ export function lobby() {
           <input id="nm" maxlength="16" autocomplete="nickname" placeholder="What should friends call you?" enterkeyhint="go">
           ${invited ? `<div class="invite"><span>You're invited to</span><b>${invited}</b></div>` : `
           <div class="seg" role="tablist"><button type="button" data-m="create" class="on">Create a room</button><button type="button" data-m="join">Join with a code</button></div>
-          <div class="mode create"><div class="code"><span>Your room code</span><b id="newCode"></b><button type="button" class="ghostbtn" id="reroll" aria-label="New code">↻</button></div></div>
+          <div class="mode create"><div class="code"><span>Your room code</span><b id="newCode"></b><button type="button" class="ghostbtn" id="copyCode" aria-label="Copy room code" title="Copy">⧉</button><button type="button" class="ghostbtn" id="reroll" aria-label="New code" title="New code">↻</button></div></div>
           <div class="mode join" hidden><input id="cd" maxlength="16" autocapitalize="characters" autocomplete="off" placeholder="e.g. TIGER-4821" enterkeyhint="go"></div>`}
           <div class="err" role="alert"></div>
           <button type="button" class="go" id="go">${invited ? "Join the room" : "Create room"}</button>
@@ -96,6 +102,7 @@ export function lobby() {
     let mode = "create", code = newCode()
     const setCode = () => { const b = el.querySelector("#newCode"); if (b) b.textContent = code }
     setCode(); el.querySelector("#reroll")?.addEventListener("click", () => { code = newCode(); setCode() })
+    el.querySelector("#copyCode")?.addEventListener("click", async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(code); b.textContent = "✓"; setTimeout(() => b.textContent = "⧉", 1400) } catch { err("Copy didn't work — the code is " + code) } })
     el.querySelectorAll(".seg button").forEach((b) => b.onclick = () => {
       mode = b.dataset.m; el.querySelectorAll(".seg button").forEach((x) => x.className = x === b ? "on" : "")
       el.querySelector(".mode.create").hidden = mode !== "create"; el.querySelector(".mode.join").hidden = mode !== "join"

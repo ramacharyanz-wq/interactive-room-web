@@ -1,8 +1,8 @@
 // The in-room interface (29 Nov 2026 pro pass): a clean top bar — room chip (tap: people) + Invite · Play · Photos ·
 // Menu — and one sheet component for every panel: a centred card on a computer, a bottom sheet on a phone held upright,
 // a side panel on a phone held sideways. Everything is ≥ 44 px to touch, closes with ✕, Esc or a tap outside.
-import { characterPicker } from "./lobby.js?v=20261129220448"
-import { CAST } from "./crew.js?v=20261129220448"
+import { characterPicker } from "./lobby.js?v=20261129221424"
+import { CAST } from "./crew.js?v=20261129221424"
 
 const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild }
 const ICON = {
@@ -51,12 +51,13 @@ export class Shell {
   s_invite(b, { fresh }) {
     const link = this.inviteLink(), text = `Come hang out in my Interactive Room — room ${this.api.code}`
     b.innerHTML = `<h2>${fresh ? "Your room is ready" : "Invite friends"}</h2><p class="sub">Anyone with this link joins your room — on a phone, tablet or computer.</p>
-      <div class="bigcode">${this.api.code}</div>
+      <div class="bigcode">${this.api.code}<button class="btn sm" id="cpc" style="margin-left:12px;vertical-align:middle;font:600 13px system-ui;letter-spacing:0">Copy code</button></div>
       <div class="linkrow"><input readonly value="${link}"><button class="btn" id="cp">Copy</button></div>
       <div class="row"><button class="btn primary" id="sh">Share invite…</button><a class="btn" id="wa" href="https://wa.me/?text=${encodeURIComponent(text + " " + link)}" target="_blank" rel="noopener">WhatsApp</a></div>
       ${fresh ? `<button class="btn ghost wide" id="ok">Start exploring</button>` : ""}`
     const copy = async () => { try { await navigator.clipboard.writeText(link); this.api.toast("Invite link copied") } catch { b.querySelector("input").select() } }
     b.querySelector("#cp").onclick = copy
+    b.querySelector("#cpc").onclick = async (e) => { try { await navigator.clipboard.writeText(this.api.code); e.target.textContent = "Copied ✓"; setTimeout(() => e.target.textContent = "Copy code", 1500) } catch {} }
     b.querySelector("#sh").onclick = async () => { if (navigator.share) { try { await navigator.share({ title: "Interactive Room", text, url: link }) } catch {} } else copy() }
     b.querySelector("#ok")?.addEventListener("click", () => { this.close(); if (!localStorage.ir_coached) setTimeout(() => this.open("help", { first: true }), 250) })
   }
